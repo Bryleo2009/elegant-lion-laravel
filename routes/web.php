@@ -20,7 +20,7 @@ Route::prefix('api')->group(function () {
     Route::prefix('profile')->middleware('throttle:20,1')->group(function () {
         Route::get('/', [ClientProfileController::class, 'show']);
         Route::post('/challenge', [ClientProfileController::class, 'challenge'])->block(10, 10);
-        Route::get('/challenge', [ClientProfileController::class, 'pending']);
+        Route::get('/challenge', [ClientProfileController::class, 'pending'])->block(10, 10);
         Route::post('/verify', [ClientProfileController::class, 'verify'])->block(10, 10);
         Route::post('/logout', [ClientProfileController::class, 'logout'])->block(10, 10);
     });

@@ -1,0 +1,113 @@
+<?php
+namespace Tests\Feature;
+
+use App\Models\Appointment;
+use App\Models\Barber;
+use App\Models\Client;
+use App\Models\Service;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class ClientProfileTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function client(string $phone = '987654321', bool $history = true): Client
+    {
+        $client = Client::create(['name' => 'Cliente Prueba', 'phone' => $phone, 'active' => true]);
+        if ($history) {
+            $barber = Barber::create(['name' => 'Barbero principal']);
+            $service = Service::create(['name' => 'Corte clásico', 'duration_minutes' => 30, 'price_cents' => 3000]);
+            Appointment::create([
+                'idempotency_key' => (string) Str::uuid(), 'request_hash' => hash('sha256', $phone),
+                'barber_id' => $barber->id, 'service_id' => $service->id, 'client_id' => $client->id,
+                'starts_at' => now()->subDays(2)->setTime(10, 0), 'ends_at' => now()->subDays(2)->setTime(10, 30),
+                'status' => 'completed', 'source' => 'web', 'notes' => 'Nota privada',
+            ]);
+        }
+        return $client;
+    }
+
+    private function challenge(string $phone = '987654321'): array
+    {
+        return $this->postJson('/api/profile/challenge', ['phone' => $phone])
+            ->assertOk()->assertJsonCount(4, 'challenge.options')
+            ->assertJsonMissingPath('challenge.answer')->assertJsonMissingPath('challenge.client_id')
+            ->json('challenge');
+    }
+
+    private function storedChallenge(string $phone = '987654321'): array
+    {
+        $key = 'p:'.hash_hmac('sha256', $phone, (string) config('app.key'));
+        return json_decode(DB::table('client_profile_verifications')->where('bucket', $key)->value('challenge'), true);
+    }
+
+    public function test_profile_is_private_and_session_only_reveals_its_own_appointments(): void
+    {
+        $client = $this->client();
+        $other = $this->client('987654322');
+        $client->forceFill(['booking_restricted' => true])->save();
+        $this->getJson('/api/profile?client_id='.$other->id)->assertUnauthorized();
+        $challenge = $this->challenge();
+        $this->getJson('/api/profile/challenge')->assertJsonPath('challenge.id', $challenge['id']);
+        $this->assertSame($challenge, $this->challenge());
+        $verified = $this->postJson('/api/profile/verify', [
+            'challenge_id' => $challenge['id'], 'option_id' => $this->storedChallenge()['answer'],
+        ])->assertOk()->assertJsonPath('verified', true);
+        $cookie = $verified->getCookie('elegant_lion_profile');
+        $this->assertNotNull($cookie);
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertDatabaseCount('client_profile_sessions', 1);
+        $this->withCookie('elegant_lion_profile', $cookie->getValue())
+            ->getJson('/api/profile?client_id='.$other->id.'&phone='.$other->phone)
+            ->assertOk()->assertJsonPath('booking_restricted', true)->assertJsonCount(1, 'history')
+            ->assertJsonPath('history.0.id', $client->appointments()->first()->id)
+            ->assertJsonMissingPath('name')->assertJsonMissingPath('phone')->assertJsonMissingPath('history.0.notes');
+        $this->postJson('/api/profile/logout')->assertOk();
+        $this->assertDatabaseCount('client_profile_sessions', 0);
+        $this->getJson('/api/profile')->assertUnauthorized();
+    }
+
+    public function test_challenge_is_single_use_and_limit_survives_new_session(): void
+    {
+        $this->client();
+        $first = $this->challenge();
+        $stored = $this->storedChallenge();
+        $wrong = collect($first['options'])->first(fn ($o) => $o['id'] !== $stored['answer'])['id'];
+        $this->postJson('/api/profile/verify', ['challenge_id' => $first['id'], 'option_id' => $wrong])->assertForbidden();
+        $this->postJson('/api/profile/verify', ['challenge_id' => $first['id'], 'option_id' => $stored['answer']])->assertForbidden();
+        $second = $this->challenge();
+        $this->assertNotSame($first['id'], $second['id']);
+        $this->withSession(['profile_browser' => 'different-browser'])->postJson('/api/profile/challenge', ['phone' => '987654321'])->assertTooManyRequests();
+        $this->travel(6)->minutes();
+        $this->postJson('/api/profile/challenge', ['phone' => '987654321'])->assertTooManyRequests();
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.50'])
+            ->postJson('/api/profile/challenge', ['phone' => '987654321'])->assertTooManyRequests();
+        $this->assertDatabaseCount('client_profile_sessions', 0);
+    }
+
+    public function test_ip_limit_also_applies_to_other_numbers_and_missing_history_is_generic(): void
+    {
+        $this->client('987654321', false);
+        $noHistory = $this->postJson('/api/profile/challenge', ['phone' => '987654321'])->assertForbidden()->json('message');
+        $unknown = $this->postJson('/api/profile/challenge', ['phone' => '987654322'])->assertForbidden()->json('message');
+        $this->assertSame($noHistory, $unknown);
+        $this->postJson('/api/profile/challenge', ['phone' => '987654323'])->assertTooManyRequests();
+    }
+
+    public function test_expired_question_and_expired_profile_token_are_rejected(): void
+    {
+        $client = $this->client();
+        $challenge = $this->challenge();
+        $answer = $this->storedChallenge()['answer'];
+        $this->travel(6)->minutes();
+        $this->postJson('/api/profile/verify', ['challenge_id' => $challenge['id'], 'option_id' => $answer])->assertForbidden();
+        $token = str_repeat('a', 64);
+        DB::table('client_profile_sessions')->insert([
+            'token_hash' => hash('sha256', $token), 'client_id' => $client->id, 'expires_at' => now()->subSecond(),
+        ]);
+        $this->withCookie('elegant_lion_profile', $token)->getJson('/api/profile')->assertUnauthorized();
+    }
+}
