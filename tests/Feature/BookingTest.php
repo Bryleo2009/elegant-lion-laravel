@@ -49,6 +49,35 @@ class BookingTest extends TestCase
         ];
     }
 
+    public function test_cancelled_appointment_allows_optional_booking_restriction(): void
+    {
+        [$barber, $service] = $this->setupCatalog();
+        $data = $this->bookingData($barber, $service);
+        $appointmentId = $this->postJson('/api/bookings', $data)->assertCreated()->json('appointment.id');
+        $client = Appointment::findOrFail($appointmentId)->client;
+        $admin = User::create(['name' => 'Admin', 'email' => 'cancellation-restriction@example.test', 'password' => bcrypt('test-password'), 'is_admin' => true]);
+        $endpoint = "/api/admin/clients/{$client->id}/booking-restriction";
+
+        $this->actingAs($admin)->patchJson("/api/admin/appointments/{$appointmentId}/status", ['status' => 'cancelled'])->assertOk();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => false]);
+        $this->assertDatabaseCount('client_booking_restrictions', 0);
+        $this->getJson('/api/admin/clients?search='.$client->phone)->assertOk()
+            ->assertJsonPath('clients.0.last_restrictable_appointment_id', $appointmentId)
+            ->assertJsonPath('clients.0.cancellations', 1)
+            ->assertJsonPath('clients.0.no_shows', 0);
+
+        $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertOk();
+        $this->assertDatabaseHas('client_booking_restrictions', [
+            'client_id' => $client->id, 'appointment_id' => $appointmentId, 'reason' => 'Cancelación de una reserva.',
+        ]);
+        $next = $this->bookingData($barber, $service);
+        $this->postJson('/api/bookings', $next)->assertForbidden()->assertJsonPath('code', 'BOOKING_RESTRICTED');
+        $this->postJson('/api/admin/appointments', $next)->assertCreated();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => true]);
+        $this->deleteJson($endpoint)->assertOk();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => false]);
+    }
+
     public function test_no_show_restriction_blocks_web_but_allows_manual_until_released(): void
     {
         [$barber, $service] = $this->setupCatalog();

@@ -124,6 +124,6 @@ tests/Feature/BookingTest.php                   Tests de negocio
 
 ## Restricción de reservas por inasistencia
 
-Desde Agenda, registra primero «No asistió» y luego «Restringir reservas». La restricción es global, indefinida y no cancela reservas existentes. Desde Clientes se puede asignar una cita manual o habilitar nuevamente las reservas online. Las reservas manuales no levantan la restricción. Se conserva el historial de restricciones y levantamientos, con usuario, fecha y motivo. La API pública devuelve HTTP 403 con código BOOKING_RESTRICTED cuando corresponde.
+Desde Agenda, registra primero «No asistió» o «Cancelar» y luego «Restringir reservas». Cancelar o registrar una inasistencia no restringe al cliente automáticamente; el administrador decide. El historial distingue la cancelación de la inasistencia. La restricción es global, indefinida y no cancela reservas existentes. Desde Clientes se puede asignar una cita manual o habilitar nuevamente las reservas online. Las reservas manuales no levantan la restricción. Se conserva el historial de restricciones y levantamientos, con usuario, fecha y motivo. La API pública devuelve HTTP 403 con código BOOKING_RESTRICTED cuando corresponde.
 
 Configurar el contacto central de WhatsApp con `BOOKING_CONTACT_WHATSAPP=51993819799` en .env (código de país sin + ni espacios); ejecutar `php artisan config:cache` al cambiarlo. Desplegar con `php artisan migrate --force` y reconstruir los recursos con `npm ci && npm run build`.

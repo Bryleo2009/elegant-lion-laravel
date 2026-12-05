@@ -119,7 +119,10 @@ class AdminController extends Controller
         $query = Client::query()->withCount([
             'appointments as visits' => fn ($q) => $q->where('status', 'completed'),
             'appointments as no_shows' => fn ($q) => $q->where('status', 'no_show'),
-        ])->addSelect(['last_no_show_id' => Appointment::select('id')->whereColumn('client_id', 'clients.id')->where('status', 'no_show')->latest('starts_at')->limit(1)]);
+            'appointments as cancellations' => fn ($q) => $q->where('status', 'cancelled'),
+        ])->addSelect(['last_restrictable_appointment_id' => Appointment::select('id')
+            ->whereColumn('client_id', 'clients.id')->whereIn('status', ['no_show', 'cancelled'])
+            ->latest('starts_at')->orderByDesc('id')->limit(1)]);
         if ($search = trim((string) $request->input('search', ''))) {
             $query->where(fn ($q) => $q->where('name', 'like', "%$search%")
                 ->orWhere('phone', 'like', "%$search%"));
@@ -169,16 +172,17 @@ class AdminController extends Controller
         ]);
         return DB::transaction(function () use ($request, $client, $data) {
             $client = Client::whereKey($client->id)->lockForUpdate()->firstOrFail();
-            if (! Appointment::whereKey($data['appointment_id'])->where('client_id', $client->id)
-                ->where('status', 'no_show')->exists()) {
-                return response()->json(['message' => 'La restricción requiere una inasistencia registrada de este cliente.'], 409);
+            $appointment = Appointment::whereKey($data['appointment_id'])->where('client_id', $client->id)
+                ->whereIn('status', ['no_show', 'cancelled'])->first();
+            if (! $appointment) {
+                return response()->json(['message' => 'La restricción requiere una cita cancelada o una inasistencia registrada de este cliente.'], 409);
             }
             if (! $client->booking_restricted) {
                 $client->forceFill(['booking_restricted' => true])->save();
                 DB::table('client_booking_restrictions')->insert([
                     'client_id' => $client->id,
                     'appointment_id' => $data['appointment_id'],
-                    'reason' => $data['reason'] ?? 'Inasistencia a una reserva.',
+                    'reason' => $data['reason'] ?? ($appointment->status === 'cancelled' ? 'Cancelación de una reserva.' : 'Inasistencia a una reserva.'),
                     'restricted_by' => $request->user()->id,
                     'restricted_at' => now(),
                 ]);
