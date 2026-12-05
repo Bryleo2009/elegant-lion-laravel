@@ -1,12 +1,14 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi } from 'lucide-vue-next'
+import ClientProfile from './ClientProfile.vue'
 import { normalizePhone, validateBookingContact } from './bookingValidation.js'
 import { appointmentDisplayState, sortAppointmentsForDisplay, timeKeyInZone, whatsappContactUrl } from './appointmentPresentation.js'
 
 // URL pública: Vue no debe convertir la imagen en una importación de Vite.
 const logoUrl = '/logo.png'
 const isAdmin = window.location.pathname.startsWith('/admin')
+const isProfile = /^\/perfil\/?$/.test(window.location.pathname)
 const user = ref(null)
 const loading = ref(false)
 const busy = ref(false)
@@ -543,7 +545,7 @@ onMounted(async () => {
       if (user.value && activeTab.value === 'agenda') loadAgenda()
     }, 60000)
     await checkSession()
-  } else await loadTimes()
+  } else if (!isProfile) await loadTimes()
 })
 function captureInstallPrompt(event) { event.preventDefault(); installPrompt.value = event; canInstallApp.value = true }
 function clearInstallPrompt() { installPrompt.value = null; canInstallApp.value = false }
@@ -562,7 +564,7 @@ onBeforeUnmount(() => {
           <img :src="logoUrl" alt="Logo Elegant Lion" class="brand-logo" />
           <span class="brand-title">ELEGANT LION <small>BARBERSHOP</small></span>
         </a>
-        <div class="header-actions"><button v-if="!isAdmin && (canInstallApp || isIosDevice)" class="install-button" @click="installApp"><Download :size="15"/> Instalar app</button><a :href="isAdmin ? '/' : '/admin'" class="header-link">
+        <div class="header-actions"><a v-if="!isAdmin" :href="isProfile ? '/' : '/perfil'" class="header-link profile-header-link"><UserRound :size="15"/> {{isProfile ? 'Reservar' : 'Mi perfil'}}</a><button v-if="!isAdmin && !isProfile && (canInstallApp || isIosDevice)" class="install-button" @click="installApp"><Download :size="15"/> Instalar app</button><a :href="isAdmin ? '/' : '/admin'" class="header-link">
           <template v-if="isAdmin"><ArrowLeft :size="15" /> Reservas</template>
           <template v-else><ShieldCheck :size="15" /> Acceso</template>
         </a></div>
@@ -574,7 +576,8 @@ onBeforeUnmount(() => {
       <span>{{ error || message }}</span><button @click="error='';message=''" aria-label="Cerrar aviso"><X :size="16" /></button>
     </div>
 
-    <main v-if="!isAdmin" class="booking-portal">
+    <ClientProfile v-if="isProfile" :api="api" :contact-url="restrictionContactUrl"/>
+    <main v-else-if="!isAdmin" class="booking-portal">
       <aside class="booking-story" aria-label="Resumen de tu reserva">
   <div class="story-inner">
     <div class="story-intro">

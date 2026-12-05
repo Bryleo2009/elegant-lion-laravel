@@ -1,10 +1,12 @@
 <?php
 
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\ClientProfileController;
 use App\Http\Controllers\PublicBookingController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'app');
+Route::get('/perfil', fn () => response()->view('app')->header('Cache-Control', 'private, no-store'));
 Route::view('/admin', 'app');
 Route::redirect('/login', '/admin')->name('login');
 
@@ -14,6 +16,14 @@ Route::prefix('api')->group(function () {
     Route::get('/public/availability', [PublicBookingController::class, 'availability'])->middleware('throttle:availability');
     Route::get('/public/availability-overview', [PublicBookingController::class, 'availabilityOverview'])->middleware('throttle:availability');
     Route::post('/bookings', [PublicBookingController::class, 'store'])->middleware('throttle:booking');
+
+    Route::prefix('profile')->middleware('throttle:20,1')->group(function () {
+        Route::get('/', [ClientProfileController::class, 'show']);
+        Route::post('/challenge', [ClientProfileController::class, 'challenge'])->block(10, 10);
+        Route::get('/challenge', [ClientProfileController::class, 'pending']);
+        Route::post('/verify', [ClientProfileController::class, 'verify'])->block(10, 10);
+        Route::post('/logout', [ClientProfileController::class, 'logout'])->block(10, 10);
+    });
 
     Route::post('/admin/login', [AdminController::class, 'login'])->middleware('throttle:login');
     Route::get('/admin/session', [AdminController::class, 'session']);

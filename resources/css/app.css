@@ -627,3 +627,48 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
   .admin-page .client-metrics dt { font-size:10px; }
   .admin-page .client-search input { flex-basis:100%; }
 }
+
+/* Portal de perfil: misma identidad del portal de reservas. */
+.profile-portal { flex:1; background:var(--ivory); color:var(--ink); padding:clamp(24px,5vw,64px) 18px; }
+.profile-container { max-width:880px; margin:0 auto; display:grid; gap:16px; }
+.profile-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; margin-bottom:8px; }
+.profile-heading h1 { font:500 clamp(42px,6vw,60px)/1.1 var(--serif); margin:6px 0; }
+.profile-heading p:not(.profile-overline), .profile-card p { color:var(--ink-2); }
+.profile-overline { color:#846744; font-size:11px; font-weight:700; letter-spacing:.13em; }
+.profile-card { padding:clamp(20px,4vw,32px); border:1px solid #d8d0c4; border-radius:12px; background:#fff; box-shadow:0 8px 24px rgba(45,37,28,.055); }
+.profile-card h2 { font:600 27px/1.25 var(--serif); }
+.profile-access { width:100%; max-width:500px; margin:0 auto; display:grid; gap:14px; }
+.profile-icon { width:54px; height:54px; border-radius:50%; display:grid; place-items:center; background:#e8ddce; color:#745532; }
+.profile-form { display:grid; gap:12px; margin-top:8px; }
+.profile-form > label { font-size:13px; font-weight:700; }
+.profile-phone { display:flex; align-items:center; gap:12px; border:1px solid #d2c9bc; border-radius:8px; padding:0 13px; background:#fbf9f5; }
+.profile-phone span { font-weight:700; color:#745532; border-right:1px solid #d2c9bc; padding-right:12px; }
+.profile-phone input { min-width:0; width:100%; min-height:48px; border:0; background:transparent; color:var(--ink); }
+.profile-primary, .profile-secondary { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:10px 16px; border-radius:8px; font-weight:700; font-size:13px; }
+.profile-primary { background:#9c7646; color:#fff; }
+.profile-primary:hover:not(:disabled) { background:#805b32; }
+.profile-secondary { border:1px solid #d2c9bc; background:#f8f5ef; color:#745532; }
+.profile-secondary:hover:not(:disabled) { background:#eee5d7; }
+.profile-help { display:flex; align-items:center; gap:8px; color:#356844; font-size:13px; margin-top:5px; }
+.profile-error { border:1px solid #e6b9b3; background:#fae9e7; color:#923b33; border-radius:8px; padding:12px 16px; font-size:14px; }
+.profile-options { display:grid; gap:8px; }
+.profile-options legend { margin-bottom:10px; }
+.profile-options label { display:flex; align-items:center; gap:10px; min-height:48px; border:1px solid #d8d0c4; border-radius:8px; padding:10px 14px; cursor:pointer; }
+.profile-options label.selected { border-color:#a47b46; background:#f5ecdf; }
+.profile-options input { accent-color:#9c7646; width:17px; height:17px; flex:none; }
+.profile-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; }
+.profile-status { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:5px 9px; background:#e8f2e9; color:#356844!important; border-radius:999px; font-size:12px; font-weight:700; }
+.profile-status.restricted { background:#fae9e7; color:#923b33!important; }
+.profile-restriction { flex:1 0 100%; padding:12px; background:#fcf1e6; border-radius:8px; font-size:13px; }
+.profile-restriction a { color:#745532; text-decoration:underline; font-weight:700; }
+.profile-list { display:grid; gap:12px; }
+.profile-list h2 { display:flex; align-items:center; gap:10px; }
+.profile-appointment { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; border:1px solid #e7dfd3; border-radius:8px; background:#fbf9f5; padding:14px; }
+.profile-appointment p { font-size:13px; margin-top:4px; }
+.profile-pill { border-radius:999px; padding:4px 9px; background:#e6f1e8; color:#356844; font-size:12px; font-weight:700; }
+.profile-pill.completed { background:#e9eef2; color:#4a6378; }
+.profile-pill.cancelled { background:#ece8e3; color:#74685d; }
+.profile-pill.no_show { background:#fae9e7; color:#923b33; }
+.profile-empty { padding:14px 0; font-size:14px; }
+.profile-pagination { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; flex-wrap:wrap; }
+@media(max-width:600px) { .header-actions .profile-header-link { padding:8px 10px; font-size:12px; white-space:nowrap; } .profile-portal .profile-heading { align-items:flex-start; } .profile-card { padding:18px; } }
