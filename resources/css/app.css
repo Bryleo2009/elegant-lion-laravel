@@ -577,3 +577,53 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
 .admin-page .booking-restriction-action.restrict { background:#fce8e8; border-color:#e4b4b4; color:#9b3232; }
 .admin-page .booking-restriction-action.restrict:hover:not(:disabled) { background:#f7d8d8; border-color:#c98080; }
 .admin-page .booking-restriction-action:disabled { opacity:.6; cursor:not-allowed; }
+
+/* Client directory: readable identity, distinct metrics and grouped actions. */
+.admin-page .client-panel-head .section-description { margin:8px 0 0; }
+.admin-page .client-search { align-items:center; flex-wrap:wrap; margin:0 0 16px; }
+.admin-page .client-search input { flex:1 1 220px; max-width:none; }
+.admin-page .client-search .secondary-button { min-height:46px; }
+.admin-page .client-directory { gap:14px; margin-top:0; }
+.admin-page .client-card { display:flex; flex-direction:column; align-items:stretch; gap:14px; padding:20px; border-radius:12px; border-left:3px solid #b18c5d; box-shadow:0 5px 16px rgba(45,37,28,.045); min-width:0; }
+.admin-page .client-card.client-restricted { border-left-color:#b96359; }
+.admin-page .client-card.archived { opacity:1; background:#f8f6f2; border-left-color:#b8afa3; }
+.admin-page .client-card-summary { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; align-items:center; }
+.admin-page .client-identity { display:flex; align-items:center; gap:12px; min-width:0; }
+.admin-page .client-avatar { flex:0 0 48px; width:48px; height:48px; }
+.admin-page .client-card .client-data { min-width:0; gap:6px; }
+.admin-page .client-card .client-data strong { font-size:16px; overflow-wrap:anywhere; }
+.admin-page .client-statuses { gap:6px; }
+.admin-page .client-statuses .archived-badge { margin:0; }
+.admin-page .client-card .restriction-badge, .admin-page .client-active-badge { display:inline-flex; align-items:center; gap:5px; border-radius:999px; padding:4px 8px; font-size:11px; font-weight:700; line-height:1.25; }
+.admin-page .client-card .restriction-badge { background:#fae9e7; color:#923b33; border:1px solid #e6b9b3; }
+.admin-page .client-active-badge { background:#e8f2e9; color:#356844; border:1px solid #bed4c3; }
+.admin-page .client-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0; padding:10px 0; border:1px solid #e7dfd3; border-radius:9px; background:#f8f5ef; min-width:0; }
+.admin-page .client-metrics > div { display:flex; flex-direction:column-reverse; align-items:center; justify-content:center; gap:4px; padding:2px 5px; min-width:0; }
+.admin-page .client-metrics > div + div { border-left:1px solid #e2d9cc; }
+.admin-page .client-metrics dt { color:#70685e; font-size:11px; text-align:center; overflow-wrap:anywhere; }
+.admin-page .client-metrics dd { margin:0; color:#3c342a; font-size:22px; line-height:1.15; font-weight:700; font-variant-numeric:tabular-nums; }
+.admin-page .client-metrics .metric-alert dd { color:#a03b34; }
+.admin-page .client-metrics .metric-cancelled dd { color:#8a5a23; }
+.admin-page .client-restriction-info { display:flex; align-items:flex-start; gap:8px; margin:0; padding:10px 12px; border-radius:7px; background:#fcf1e6; color:#79552e; font-size:12px; line-height:1.45; }
+.admin-page .client-restriction-info svg { flex:none; }
+.admin-page .client-notes { margin:0; color:#6e665c; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.admin-page .client-actions { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px 18px; padding-top:13px; border-top:1px solid #e9e1d6; }
+.admin-page .client-action-group { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.admin-page .client-action-group .whatsapp-link, .admin-page .client-action-group .booking-restriction-action, .admin-page .client-book-action { min-height:36px; padding:7px 11px; border-radius:8px; font-size:12px; line-height:1.3; }
+.admin-page .client-management-actions .text-action { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:6px 8px; font-size:12px; text-align:left; border-radius:6px; }
+.admin-page .client-actions :is(button,a):focus-visible { outline:2px solid #a47b46; outline-offset:2px; }
+.admin-page .client-register { margin-top:26px; padding-top:24px; border-top:1px solid #ddd5c9; }
+.admin-page .client-register .section-description { margin:6px 0 14px; }
+.admin-page .client-empty { min-height:120px; }
+@media (max-width:900px) {
+  .admin-page .client-card-summary { grid-template-columns:minmax(0,1fr); gap:14px; }
+  .admin-page .client-actions { justify-content:flex-start; }
+}
+@media (max-width:520px) {
+  .admin-page .client-card { padding:14px; gap:12px; }
+  .admin-page .client-action-group { width:100%; }
+  .admin-page .client-action-group .whatsapp-link, .admin-page .client-action-group button { min-height:44px; white-space:normal; }
+  .admin-page .client-management-actions { border-top:1px solid #eee7dd; padding-top:7px; }
+  .admin-page .client-metrics dt { font-size:10px; }
+  .admin-page .client-search input { flex-basis:100%; }
+}

@@ -45,6 +45,8 @@ const stats = ref({total: 0, confirmed: 0, completed: 0, no_show: 0})
 const barbers = ref([])
 const services = ref([])
 const clients = ref([])
+const clientsLoading = ref(false)
+let clientRequestSequence = 0
 const clientSearch = ref('')
 const restrictionHistory = ref(null)
 const newClient = ref({name: '', phone: '', notes: ''})
@@ -374,8 +376,16 @@ function manualForClient(c) {
   manual.value.phone = c.phone
 }
 async function loadClients() {
-  try { clients.value = (await api('/api/admin/clients?search=' + encodeURIComponent(clientSearch.value))).clients }
-  catch(e) { fail(e) }
+  const requestId = ++clientRequestSequence
+  clientsLoading.value = true
+  try {
+    const result = await api('/api/admin/clients?search=' + encodeURIComponent(clientSearch.value))
+    if (requestId === clientRequestSequence) clients.value = result.clients
+  } catch(e) {
+    if (requestId === clientRequestSequence) fail(e)
+  } finally {
+    if (requestId === clientRequestSequence) clientsLoading.value = false
+  }
 }
 async function saveClient() {
   busy.value = true
@@ -817,10 +827,65 @@ onBeforeUnmount(() => {
             </template>
 
             <template v-else-if="activeTab==='clientes'">
-              <div class="panel-head"><div><span class="overline">DIRECTORIO</span><h2>Clientes</h2></div><span class="counter">{{clients.length}} visibles</span></div>
-              <form class="search-row" @submit.prevent="loadClients"><input v-model="clientSearch" placeholder="Buscar nombre o celular…"/><button type="submit" class="secondary-button">Buscar</button></form>
-              <div class="client-directory"><article v-for="c in clients" :key="c.id" class="client-card" :class="{archived:!c.active}"><div class="client-avatar">{{c.name.substring(0,1).toUpperCase()}}</div><div class="client-data"><div><strong>{{c.name}}</strong><span v-if="!c.active" class="archived-badge">Archivado</span><span v-if="c.booking_restricted" class="restriction-badge">Restringido</span></div><a :href="'tel:'+c.phone"><Phone :size="13"/> {{c.phone}}</a><small>{{c.visits}} {{c.visits===1?'visita completada':'visitas completadas'}} · {{c.no_shows}} inasistencias · {{c.cancellations}} cancelaciones</small><p v-if="c.notes">{{c.notes}}</p></div><div class="client-actions"><a :href="whatsappContactUrl(c.phone,c.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link"><MessageCircle :size="15"/> WhatsApp</a><button class="secondary-button" @click="editClient(c)"><Pencil :size="15"/> Editar</button><button v-if="c.last_restrictable_appointment_id || c.booking_restricted" class="text-action" @click="viewRestrictionHistory(c)" :disabled="busy">Historial de restricciones</button><button v-if="c.booking_restricted" class="secondary-button" @click="manualForClient(c)" :disabled="busy"><CalendarDays :size="15"/> Asignar cita</button><button v-if="c.booking_restricted" class="text-action" @click="releaseClient(c)" :disabled="busy">Habilitar reservas</button><button v-else-if="c.last_restrictable_appointment_id" class="text-action danger-text" @click="restrictClient(c,c.last_restrictable_appointment_id)" :disabled="busy">Restringir reservas</button><button class="text-action" @click="toggleClient(c)">{{c.active?'Archivar':'Reactivar'}}</button></div></article><div v-if="!clients.length" class="quiet-empty">No hay clientes registrados.</div></div>
-              <div class="divider"></div><h3 class="subheading">Registrar cliente</h3><form class="inline-form" @submit.prevent="saveClient"><label class="form-label">Nombre<input v-model="newClient.name" required minlength="3" placeholder="Nombre y apellido"/></label><label class="form-label">Celular<input v-model="newClient.phone" required inputmode="numeric" placeholder="987654321"/></label><button class="secondary-button" type="submit" :disabled="busy"><Plus :size="16"/> Registrar</button></form><p class="field-hint">Las inasistencias se registran en Agenda. Archivar un cliente no elimina su historial.</p>
+              <div class="panel-head client-panel-head">
+                <div><span class="overline">DIRECTORIO</span><h2>Clientes</h2><p class="section-description">Consulta el historial y gestiona las reservas de tus clientes.</p></div>
+                <span class="counter">{{clients.length}} {{clients.length===1?'cliente visible':'clientes visibles'}}</span>
+              </div>
+              <form class="search-row client-search" @submit.prevent="loadClients">
+                <input v-model="clientSearch" type="search" aria-label="Buscar cliente por nombre o celular" placeholder="Buscar por nombre o celular…"/>
+                <button type="submit" class="secondary-button" :disabled="clientsLoading">Buscar</button>
+                <button v-if="clientSearch" type="button" class="text-action" @click="clientSearch='';loadClients()" :disabled="clientsLoading">Limpiar</button>
+              </form>
+              <div class="client-directory" :aria-busy="clientsLoading">
+                <div v-if="clientsLoading && !clients.length" class="quiet-empty" role="status">Buscando clientes…</div>
+                <article v-for="c in clients" :key="c.id" class="client-card" :class="{archived:!c.active,'client-restricted':c.booking_restricted}">
+                  <div class="client-card-summary">
+                    <div class="client-identity">
+                      <div class="client-avatar" aria-hidden="true">{{c.name.substring(0,1).toUpperCase()}}</div>
+                      <div class="client-data">
+                        <div class="client-name"><strong>{{c.name}}</strong></div>
+                        <a :href="'tel:'+c.phone"><Phone :size="14"/> {{c.phone}}</a>
+                        <div class="client-statuses">
+                          <span v-if="!c.active" class="archived-badge">Archivado</span>
+                          <span v-if="c.booking_restricted" class="restriction-badge"><Ban :size="12"/> Reservas restringidas</span>
+                          <span v-else-if="c.active" class="client-active-badge"><CheckCircle2 :size="12"/> Reservas habilitadas</span>
+                        </div>
+                      </div>
+                    </div>
+                    <dl class="client-metrics" aria-label="Historial de citas">
+                      <div><dt>Atendidas</dt><dd>{{c.visits ?? 0}}</dd></div>
+                      <div :class="{'metric-alert':Number(c.no_shows)>0}"><dt>Inasistencias</dt><dd>{{c.no_shows ?? 0}}</dd></div>
+                      <div :class="{'metric-cancelled':Number(c.cancellations)>0}"><dt>Canceladas</dt><dd>{{c.cancellations ?? 0}}</dd></div>
+                    </dl>
+                  </div>
+                  <p v-if="c.booking_restricted" class="client-restriction-info"><ShieldCheck :size="15"/> Las próximas citas se coordinan directamente con la barbería.</p>
+                  <p v-if="c.notes" class="client-notes">{{c.notes}}</p>
+                  <div class="client-actions">
+                    <div class="client-action-group">
+                      <a :href="whatsappContactUrl(c.phone,c.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link"><MessageCircle :size="15"/> WhatsApp</a>
+                      <button v-if="c.booking_restricted" type="button" class="gold-button client-book-action" @click="manualForClient(c)" :disabled="busy"><CalendarDays :size="15"/> Asignar cita</button>
+                      <button v-if="c.booking_restricted" type="button" class="booking-restriction-action enable" @click="releaseClient(c)" :disabled="busy"><ShieldCheck :size="14"/> Habilitar reservas</button>
+                      <button v-else-if="c.last_restrictable_appointment_id" type="button" class="booking-restriction-action restrict" @click="restrictClient(c,c.last_restrictable_appointment_id)" :disabled="busy"><Ban :size="14"/> Restringir reservas</button>
+                    </div>
+                    <div class="client-action-group client-management-actions">
+                      <button v-if="c.last_restrictable_appointment_id || c.booking_restricted" type="button" class="text-action" @click="viewRestrictionHistory(c)" :disabled="busy"><Clock3 :size="15"/> Historial de restricciones</button>
+                      <button type="button" class="text-action" @click="editClient(c)" :disabled="busy"><Pencil :size="15"/> Editar</button>
+                      <button type="button" class="text-action" @click="toggleClient(c)" :disabled="busy">{{c.active?'Archivar':'Reactivar'}}</button>
+                    </div>
+                  </div>
+                </article>
+                <div v-if="!clientsLoading && !clients.length" class="admin-empty client-empty"><UsersRound :size="28"/>{{clientSearch?'No se encontraron clientes con esa búsqueda.':'Aún no hay clientes registrados.'}}</div>
+              </div>
+              <section class="client-register">
+                <h3 class="subheading">Registrar cliente</h3>
+                <p class="section-description">Agrega un cliente al directorio sin crear una cita.</p>
+                <form class="inline-form" @submit.prevent="saveClient">
+                  <label class="form-label">Nombre<input v-model="newClient.name" required minlength="3" placeholder="Nombre y apellido"/></label>
+                  <label class="form-label">Celular<input v-model="newClient.phone" required inputmode="numeric" placeholder="987654321"/></label>
+                  <button class="secondary-button" type="submit" :disabled="busy"><Plus :size="16"/> Registrar</button>
+                </form>
+                <p class="field-hint">Las inasistencias se registran en Agenda. Archivar un cliente no elimina su historial.</p>
+              </section>
             </template>
 
             <template v-else-if="activeTab==='servicios'">
