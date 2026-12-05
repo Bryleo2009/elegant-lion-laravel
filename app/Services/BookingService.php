@@ -131,13 +131,18 @@ class BookingService
                 if (! $this->validTime($barber, $service, $start, $occupied)) {
                     throw new BookingConflict('Ese horario ya no está disponible. Elige otro.');
                 }
-                $client = Client::where('phone', $phone)->first();
+                $client = Client::where('phone', $phone)->lockForUpdate()->first();
                 if (! $client) {
                     $clientName = trim((string) ($data['client_name'] ?? ''));
                     if (mb_strlen($clientName) < 3) {
                         throw new BookingConflict('Ingresa tu nombre completo para registrarte.');
                     }
                     $client = Client::firstOrCreate(['phone' => $phone], ['name' => $clientName, 'active' => true]);
+                }
+                // Verificación definitiva bajo el mismo lock que la restricción administrativa.
+                $client = Client::whereKey($client->id)->lockForUpdate()->firstOrFail();
+                if ($source === 'web' && $client->booking_restricted) {
+                    throw new BookingRestricted(BookingRestricted::MESSAGE);
                 }
                 if (! $client->active) $client->update(['active' => true]);
                 $appointment = Appointment::create([

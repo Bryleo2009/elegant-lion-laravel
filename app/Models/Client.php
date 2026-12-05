@@ -8,5 +8,5 @@ class Client extends Model
 {
     protected $fillable = ['name', 'phone', 'active', 'notes'];
     public function appointments(): HasMany { return $this->hasMany(Appointment::class); }
-    protected function casts(): array { return ['active' => 'boolean']; }
+    protected function casts(): array { return ['active' => 'boolean', 'booking_restricted' => 'boolean']; }
 }

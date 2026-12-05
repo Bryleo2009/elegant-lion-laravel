@@ -563,3 +563,10 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
   .admin-page .appointment-card { padding: 15px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+
+/* Restricciones de reservas */
+.restriction-badge { display:inline-flex; padding:3px 8px; border-radius:999px; font-size:.72rem; font-weight:700; color:#fca5a5; background:rgba(239,68,68,.13); border:1px solid rgba(239,68,68,.35); }
+.booking-restricted-notice { grid-column:1/-1; display:flex; gap:12px; align-items:flex-start; padding:16px; border:1px solid rgba(212,175,55,.45); border-radius:12px; background:rgba(212,175,55,.08); }
+.booking-restricted-notice > svg { flex:none; }
+.booking-restricted-notice p { margin:8px 0 12px; line-height:1.5; }
+.restriction-contact { display:inline-flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; }

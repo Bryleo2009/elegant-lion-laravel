@@ -27,6 +27,10 @@ const name = ref('')
 const phone = ref('')
 const clientLookupState = ref('idle')
 const clientLookupError = ref('')
+const restrictionContactUrl = computed(() => {
+  const number = String(setup.value.booking_contact_whatsapp || '').replace(/\D/g, '')
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent('Hola, quisiera coordinar una reserva en Elegant Lion.')}` : ''
+})
 const contactTouched = ref({ name: false, phone: false })
 const contactSubmitted = ref(false)
 const bookingId = ref(crypto.randomUUID())
@@ -130,6 +134,7 @@ async function api(path, options = {}) {
     const violations = data.errors ? Object.values(data.errors).flat().join(' ') : null
     const err = new Error(violations || data.message || `Error HTTP ${response.status}`)
     err.status = response.status
+    err.code = data.code
     throw err
   }
   return data
@@ -223,7 +228,10 @@ function lookupClientByPhone() {
     try {
       const response = await api('/api/public/client-lookup?phone=' + encodeURIComponent(normalizePhone(phone.value)))
       if (sequence !== clientLookupSequence) return
-      if (response.exists) {
+      if (response.restricted) {
+        name.value = ''
+        clientLookupState.value = 'restricted'
+      } else if (response.exists) {
         name.value = ''
         clientLookupState.value = 'found'
       } else {
@@ -256,8 +264,13 @@ async function confirmBooking() {
     booked.value = result.appointment
     step.value = 3
   } catch(e) {
-    fail(e)
-    if (e.status === 409) { bookingId.value = crypto.randomUUID(); await loadTimes(); step.value = 2 }
+    if (e.code === 'BOOKING_RESTRICTED') {
+      clientLookupState.value = 'restricted'
+      error.value = ''
+    } else {
+      fail(e)
+      if (e.status === 409) { bookingId.value = crypto.randomUUID(); await loadTimes(); step.value = 2 }
+    }
   } finally { busy.value = false }
 }
 function resetBooking() {
@@ -326,6 +339,31 @@ async function changeStatus(a, status) {
     await api(`/api/admin/appointments/${a.id}/status`, {method:'PATCH', body:{status}})
     notify('Estado actualizado'); await loadAgenda()
   } catch(e) { fail(e) } finally { busy.value = false }
+}
+async function restrictClient(c, appointmentId) {
+  if (!window.confirm(`¿Restringir las reservas online de ${c.name}? Solo podrá reservar mediante coordinación con la barbería hasta que lo habilites.`)) return
+  busy.value = true
+  try {
+    await api(`/api/admin/clients/${c.id}/booking-restriction`, {method:'POST', body:{appointment_id:appointmentId}})
+    notify('Reservas online restringidas')
+    if (activeTab.value === 'agenda') await loadAgenda()
+    else await loadClients()
+  } catch(e) { fail(e) } finally { busy.value = false }
+}
+async function releaseClient(c) {
+  if (!window.confirm(`¿Habilitar nuevamente las reservas online de ${c.name}?`)) return
+  busy.value = true
+  try {
+    await api(`/api/admin/clients/${c.id}/booking-restriction`, {method:'DELETE'})
+    notify('Reservas online habilitadas')
+    if (activeTab.value === 'agenda') await loadAgenda()
+    else await loadClients()
+  } catch(e) { fail(e) } finally { busy.value = false }
+}
+function manualForClient(c) {
+  openManual()
+  manual.value.client_name = c.name
+  manual.value.phone = c.phone
 }
 async function loadClients() {
   try { clients.value = (await api('/api/admin/clients?search=' + encodeURIComponent(clientSearch.value))).clients }
@@ -665,7 +703,14 @@ onBeforeUnmount(() => {
                   <small v-if="clientLookupState==='checking'" class="field-help client-lookup-feedback" role="status">Buscando tu registro…</small>
                   <small v-if="clientLookupState==='error'" class="field-error client-lookup-feedback" role="alert">{{clientLookupError}} <button type="button" class="lookup-retry" @click="lookupClientByPhone">Reintentar</button></small>
                 </label>
-                <div v-if="clientLookupState==='found'" class="registered-client" role="status">
+                <div v-if="clientLookupState==='restricted'" class="booking-restricted-notice" role="status">
+                  <Ban :size="22"/>
+                  <div><strong>Reserva mediante coordinación</strong><p>Tus próximas citas deben coordinarse directamente con la barbería. Escríbenos para solicitar un horario.</p>
+                    <a v-if="restrictionContactUrl" :href="restrictionContactUrl" target="_blank" rel="noopener noreferrer" class="booking-primary restriction-contact"><MessageCircle :size="18"/> Contactar por WhatsApp</a>
+                    <p v-else>Comunícate directamente con la barbería.</p>
+                  </div>
+                </div>
+                <div v-else-if="clientLookupState==='found'" class="registered-client" role="status">
                   <CheckCircle2 :size="18" />
                   <span>Ya encontramos tu registro. Usaremos tus datos guardados para la reserva.</span>
                 </div>
@@ -676,7 +721,7 @@ onBeforeUnmount(() => {
                   <small id="name-error" class="field-error" aria-live="polite">{{visibleContactErrors.name}}</small>
                 </label>
               </div>
-              <button class="booking-primary" :disabled="!contactReadyToSubmit" type="submit">{{busy ? 'Confirmando tu reserva…' : 'Confirmar reserva'}} <ArrowRight :size="19"/></button>
+              <button v-if="clientLookupState!=='restricted'" class="booking-primary" :disabled="!contactReadyToSubmit" type="submit">{{busy ? 'Confirmando tu reserva…' : 'Confirmar reserva'}} <ArrowRight :size="19"/></button>
             </form>
             <p class="booking-reassurance"><ShieldCheck :size="15"/> Tus datos se usan únicamente para gestionar esta cita.</p>
           </template>
@@ -735,7 +780,7 @@ onBeforeUnmount(() => {
                   <div v-if="appointmentDisplayState(a,adminNowKey)!=='upcoming' && (index===0 || appointmentDisplayState(displayedAppointments[index-1],adminNowKey)==='upcoming')" class="appointment-history-divider"><span>Historial del día</span><small>Finalizadas o con hora vencida</small></div>
                   <article class="appointment-card" :class="[`is-${appointmentDisplayState(a,adminNowKey)}`,{'is-muted':appointmentDisplayState(a,adminNowKey)!=='upcoming'}]">
                     <div class="appt-time"><strong>{{a.time || a.starts_at?.slice(11,16)}}</strong><small>{{a.service?.duration_minutes}} MIN</small></div>
-                    <div class="appt-main"><div class="appt-top"><strong>{{a.client?.name}}</strong><span v-if="appointmentDisplayState(a,adminNowKey)==='past'" class="status-pill past">Hora pasada</span><span v-else class="status-pill" :class="a.status">{{a.status==='completed' && a.auto_completed ? 'Atendida (automática)' : statusLabel(a.status)}}</span></div><p>{{a.service?.name}} · {{a.barber?.name}}</p><div class="appointment-contact"><a :href="'tel:'+a.client?.phone" class="phone-link"><Phone :size="12"/> {{a.client?.phone}}</a><a :href="whatsappContactUrl(a.client?.phone,a.client?.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link" aria-label="Contactar por WhatsApp"><MessageCircle :size="14"/> WhatsApp</a></div><div v-if="a.status==='confirmed' || (a.status==='completed' && a.auto_completed)" class="appt-actions"><button v-if="a.status==='confirmed'" @click="changeStatus(a,'completed')" :disabled="busy"><CheckCircle2 :size="14"/> Atendió</button><button @click="changeStatus(a,'no_show')" :disabled="busy"><Ban :size="14"/> {{a.status==='completed' ? 'Corregir: no asistió' : 'No asistió'}}</button><button v-if="a.status==='confirmed'" @click="changeStatus(a,'cancelled')" :disabled="busy" class="danger-text">Cancelar</button></div></div>
+                    <div class="appt-main"><div class="appt-top"><strong>{{a.client?.name}}</strong><span v-if="a.client?.booking_restricted" class="restriction-badge">Restringido</span><span v-if="appointmentDisplayState(a,adminNowKey)==='past'" class="status-pill past">Hora pasada</span><span v-else class="status-pill" :class="a.status">{{a.status==='completed' && a.auto_completed ? 'Atendida (automática)' : statusLabel(a.status)}}</span></div><p>{{a.service?.name}} · {{a.barber?.name}}</p><div class="appointment-contact"><a :href="'tel:'+a.client?.phone" class="phone-link"><Phone :size="12"/> {{a.client?.phone}}</a><a :href="whatsappContactUrl(a.client?.phone,a.client?.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link" aria-label="Contactar por WhatsApp"><MessageCircle :size="14"/> WhatsApp</a></div><div v-if="a.status==='confirmed' || (a.status==='completed' && a.auto_completed)" class="appt-actions"><button v-if="a.status==='confirmed'" @click="changeStatus(a,'completed')" :disabled="busy"><CheckCircle2 :size="14"/> Atendió</button><button @click="changeStatus(a,'no_show')" :disabled="busy"><Ban :size="14"/> {{a.status==='completed' ? 'Corregir: no asistió' : 'No asistió'}}</button><button v-if="a.status==='confirmed'" @click="changeStatus(a,'cancelled')" :disabled="busy" class="danger-text">Cancelar</button></div><div v-if="a.status==='no_show' || a.client?.booking_restricted" class="appt-actions"><button v-if="a.client?.booking_restricted" @click="releaseClient(a.client)" :disabled="busy"><ShieldCheck :size="14"/> Habilitar reservas</button><button v-else @click="restrictClient(a.client,a.id)" :disabled="busy" class="danger-text"><Ban :size="14"/> Restringir reservas</button></div></div>
                   </article>
                 </template>
               </div>
@@ -766,7 +811,7 @@ onBeforeUnmount(() => {
             <template v-else-if="activeTab==='clientes'">
               <div class="panel-head"><div><span class="overline">DIRECTORIO</span><h2>Clientes</h2></div><span class="counter">{{clients.length}} visibles</span></div>
               <form class="search-row" @submit.prevent="loadClients"><input v-model="clientSearch" placeholder="Buscar nombre o celular…"/><button type="submit" class="secondary-button">Buscar</button></form>
-              <div class="client-directory"><article v-for="c in clients" :key="c.id" class="client-card" :class="{archived:!c.active}"><div class="client-avatar">{{c.name.substring(0,1).toUpperCase()}}</div><div class="client-data"><div><strong>{{c.name}}</strong><span v-if="!c.active" class="archived-badge">Archivado</span></div><a :href="'tel:'+c.phone"><Phone :size="13"/> {{c.phone}}</a><small>{{c.visits}} {{c.visits===1?'visita completada':'visitas completadas'}}</small><p v-if="c.notes">{{c.notes}}</p></div><div class="client-actions"><a :href="whatsappContactUrl(c.phone,c.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link"><MessageCircle :size="15"/> WhatsApp</a><button class="secondary-button" @click="editClient(c)"><Pencil :size="15"/> Editar</button><button class="text-action" @click="toggleClient(c)">{{c.active?'Archivar':'Reactivar'}}</button></div></article><div v-if="!clients.length" class="quiet-empty">No hay clientes registrados.</div></div>
+              <div class="client-directory"><article v-for="c in clients" :key="c.id" class="client-card" :class="{archived:!c.active}"><div class="client-avatar">{{c.name.substring(0,1).toUpperCase()}}</div><div class="client-data"><div><strong>{{c.name}}</strong><span v-if="!c.active" class="archived-badge">Archivado</span><span v-if="c.booking_restricted" class="restriction-badge">Restringido</span></div><a :href="'tel:'+c.phone"><Phone :size="13"/> {{c.phone}}</a><small>{{c.visits}} {{c.visits===1?'visita completada':'visitas completadas'}} · {{c.no_shows}} inasistencias</small><p v-if="c.notes">{{c.notes}}</p></div><div class="client-actions"><a :href="whatsappContactUrl(c.phone,c.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link"><MessageCircle :size="15"/> WhatsApp</a><button class="secondary-button" @click="editClient(c)"><Pencil :size="15"/> Editar</button><button v-if="c.booking_restricted" class="secondary-button" @click="manualForClient(c)" :disabled="busy"><CalendarDays :size="15"/> Asignar cita</button><button v-if="c.booking_restricted" class="text-action" @click="releaseClient(c)" :disabled="busy">Habilitar reservas</button><button v-else-if="c.last_no_show_id" class="text-action danger-text" @click="restrictClient(c,c.last_no_show_id)" :disabled="busy">Restringir reservas</button><button class="text-action" @click="toggleClient(c)">{{c.active?'Archivar':'Reactivar'}}</button></div></article><div v-if="!clients.length" class="quiet-empty">No hay clientes registrados.</div></div>
               <div class="divider"></div><h3 class="subheading">Registrar cliente</h3><form class="inline-form" @submit.prevent="saveClient"><label class="form-label">Nombre<input v-model="newClient.name" required minlength="3" placeholder="Nombre y apellido"/></label><label class="form-label">Celular<input v-model="newClient.phone" required inputmode="numeric" placeholder="987654321"/></label><button class="secondary-button" type="submit" :disabled="busy"><Plus :size="16"/> Registrar</button></form><p class="field-hint">Las inasistencias se registran en Agenda. Archivar un cliente no elimina su historial.</p>
             </template>
 

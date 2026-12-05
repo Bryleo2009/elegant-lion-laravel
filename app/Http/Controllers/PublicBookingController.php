@@ -6,6 +6,7 @@ use App\Models\Client;
 use App\Models\Service;
 use App\Services\BookingConflict;
 use App\Services\BookingService;
+use App\Services\BookingRestricted;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,6 +23,7 @@ class PublicBookingController extends Controller
             'notice_minutes' => config('booking.notice_minutes'),
             'days_ahead' => config('booking.days_ahead'),
             'today' => now()->toDateString(),
+            'booking_contact_whatsapp' => config('booking.contact_whatsapp'),
         ]);
     }
 
@@ -33,9 +35,11 @@ class PublicBookingController extends Controller
             'phone' => ['required', 'regex:/^9[0-9]{8}$/'],
         ]);
 
-        return response()->json([
-            'exists' => Client::query()->where('phone', $data['phone'])->exists(),
-        ])->header('Cache-Control', 'private, no-store');
+        $client = Client::where('phone', $data['phone'])->first(['id', 'booking_restricted']);
+        $result = ['exists' => $client !== null];
+        if ($client?->booking_restricted) $result['restricted'] = true;
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
     }
 
     public function availability(Request $request, BookingService $booking): JsonResponse
@@ -106,6 +110,9 @@ class PublicBookingController extends Controller
                 'service' => $appointment->service->name,
                 'name' => $appointment->client->name,
             ]], 201);
+        } catch (BookingRestricted $e) {
+            return response()->json(['code' => 'BOOKING_RESTRICTED', 'message' => $e->getMessage()], 403)
+                ->header('Cache-Control', 'private, no-store');
         } catch (BookingConflict $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }

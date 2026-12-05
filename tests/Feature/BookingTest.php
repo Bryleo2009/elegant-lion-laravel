@@ -49,6 +49,41 @@ class BookingTest extends TestCase
         ];
     }
 
+    public function test_no_show_restriction_blocks_web_but_allows_manual_until_released(): void
+    {
+        [$barber, $service] = $this->setupCatalog();
+        $data = $this->bookingData($barber, $service);
+        $appointmentId = $this->postJson('/api/bookings', $data)->assertCreated()->json('appointment.id');
+        $appointment = Appointment::findOrFail($appointmentId);
+        $client = $appointment->client;
+        $admin = User::create(['name' => 'Admin', 'email' => 'restriction@example.test', 'password' => bcrypt('test-password'), 'is_admin' => true]);
+        $endpoint = "/api/admin/clients/{$client->id}/booking-restriction";
+        $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertUnauthorized();
+        $this->actingAs($admin)->postJson($endpoint, ['appointment_id' => $appointmentId])->assertStatus(409);
+        $this->travelTo($appointment->starts_at->copy()->addMinutes(1));
+        $this->patchJson("/api/admin/appointments/{$appointmentId}/status", ['status' => 'no_show'])->assertOk();
+        $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertOk();
+        $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertOk();
+        $this->assertDatabaseCount('client_booking_restrictions', 1);
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => true]);
+        $this->getJson('/api/public/client-lookup?phone='.$data['phone'])
+            ->assertExactJson(['exists' => true, 'restricted' => true]);
+        $next = $this->bookingData($barber, $service);
+        $this->postJson('/api/bookings', $next)->assertForbidden()->assertJsonPath('code', 'BOOKING_RESTRICTED');
+        $this->assertDatabaseCount('appointments', 1);
+        $this->postJson('/api/admin/appointments', $next)->assertCreated();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => true]);
+        $this->deleteJson($endpoint)->assertOk();
+        $this->assertDatabaseHas('client_booking_restrictions', ['client_id' => $client->id, 'released_by' => $admin->id]);
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => false]);
+        [$date, $first, $second] = $this->findAvailable($barber, $service);
+        $next['date'] = $date;
+        $next['time'] = $second;
+        $next['idempotency_key'] = (string) Str::uuid();
+        $this->postJson('/api/bookings', $next)->assertCreated();
+        $this->travelBack();
+    }
+
     public function test_lookup_detects_existing_client_without_exposing_personal_data(): void
     {
         Client::create(['name' => 'María Rodríguez', 'phone' => '987654321', 'active' => true]);

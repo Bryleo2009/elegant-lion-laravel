@@ -55,7 +55,7 @@ class AdminController extends Controller
             'barber_id' => ['sometimes', 'required', 'integer', 'exists:barbers,id'],
         ]);
         $day = $filters['date'] ?? now()->toDateString();
-        $query = Appointment::with(['client:id,name,phone','barber:id,name','service:id,name,duration_minutes,price_cents'])
+        $query = Appointment::with(['client:id,name,phone,booking_restricted','barber:id,name','service:id,name,duration_minutes,price_cents'])
             ->whereDate('starts_at', $day);
         if (isset($filters['barber_id'])) {
             $query->where('barber_id', $filters['barber_id']);
@@ -116,7 +116,11 @@ class AdminController extends Controller
 
     public function clients(Request $request): JsonResponse
     {
-        $query = Client::query()->withCount(['appointments as visits' => fn ($q) => $q->where('status', 'completed')]);
+        $query = Client::query()->withCount([
+            'appointments as visits' => fn ($q) => $q->where('status', 'completed'),
+            'appointments as no_shows' => fn ($q) => $q->where('status', 'no_show'),
+            'appointments as restriction_eligible' => fn ($q) => $q->where('status', 'no_show'),
+        ])->addSelect(['last_no_show_id' => Appointment::select('id')->whereColumn('client_id', 'clients.id')->where('status', 'no_show')->latest('starts_at')->limit(1)]);
         if ($search = trim((string) $request->input('search', ''))) {
             $query->where(fn ($q) => $q->where('name', 'like', "%$search%")
                 ->orWhere('phone', 'like', "%$search%"));
@@ -145,6 +149,50 @@ class AdminController extends Controller
         $client->update($data);
         // Archivar no elimina citas ni historial de inasistencias.
         return response()->json(['client' => $client]);
+    }
+
+    public function restrictBooking(Request $request, Client $client): JsonResponse
+    {
+        $data = $request->validate([
+            'appointment_id' => ['required', 'integer', 'exists:appointments,id'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+        return DB::transaction(function () use ($request, $client, $data) {
+            $client = Client::whereKey($client->id)->lockForUpdate()->firstOrFail();
+            if (! Appointment::whereKey($data['appointment_id'])->where('client_id', $client->id)
+                ->where('status', 'no_show')->exists()) {
+                return response()->json(['message' => 'La restricción requiere una inasistencia registrada de este cliente.'], 409);
+            }
+            if (! $client->booking_restricted) {
+                $client->forceFill(['booking_restricted' => true])->save();
+                DB::table('client_booking_restrictions')->insert([
+                    'client_id' => $client->id,
+                    'appointment_id' => $data['appointment_id'],
+                    'reason' => $data['reason'] ?? 'Inasistencia a una reserva.',
+                    'restricted_by' => $request->user()->id,
+                    'restricted_at' => now(),
+                ]);
+            }
+            return response()->json(['client' => $client]);
+        }, 3);
+    }
+
+    public function releaseBooking(Request $request, Client $client): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+        return DB::transaction(function () use ($request, $client, $data) {
+            $client = Client::whereKey($client->id)->lockForUpdate()->firstOrFail();
+            if ($client->booking_restricted) {
+                DB::table('client_booking_restrictions')->where('client_id', $client->id)
+                    ->whereNull('released_at')->update([
+                        'released_by' => $request->user()->id,
+                        'released_at' => now(),
+                        'release_reason' => $data['reason'] ?? 'Habilitación manual.',
+                    ]);
+                $client->forceFill(['booking_restricted' => false])->save();
+            }
+            return response()->json(['client' => $client]);
+        }, 3);
     }
 
     public function barbers(): JsonResponse { return response()->json(['barbers' => Barber::orderBy('sort_order')->orderBy('name')->get()]); }
