@@ -570,3 +570,10 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
 .booking-restricted-notice > svg { flex:none; }
 .booking-restricted-notice p { margin:8px 0 12px; line-height:1.5; }
 .restriction-contact { display:inline-flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; }
+
+/* Inline booking restriction action, aligned with WhatsApp. */
+.admin-page .booking-restriction-action { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:30px; padding:5px 10px; border:1px solid #d7cdbf; border-radius:999px; background:#f6f2eb; color:#5c4a30; font-size:12px; font-weight:700; line-height:1.2; cursor:pointer; white-space:nowrap; }
+.admin-page .booking-restriction-action.enable:hover:not(:disabled) { background:#ece4d8; border-color:#af9571; }
+.admin-page .booking-restriction-action.restrict { background:#fce8e8; border-color:#e4b4b4; color:#9b3232; }
+.admin-page .booking-restriction-action.restrict:hover:not(:disabled) { background:#f7d8d8; border-color:#c98080; }
+.admin-page .booking-restriction-action:disabled { opacity:.6; cursor:not-allowed; }
