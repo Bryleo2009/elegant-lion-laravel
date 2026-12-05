@@ -25,6 +25,7 @@ Route::prefix('api')->group(function () {
         Route::get('/clients', [AdminController::class, 'clients']);
         Route::post('/clients', [AdminController::class, 'clientStore']);
         Route::patch('/clients/{client}', [AdminController::class, 'clientUpdate']);
+        Route::get('/clients/{client}/booking-restriction', [AdminController::class, 'bookingRestrictionHistory']);
         Route::post('/clients/{client}/booking-restriction', [AdminController::class, 'restrictBooking']);
         Route::delete('/clients/{client}/booking-restriction', [AdminController::class, 'releaseBooking']);
         Route::get('/barbers', [AdminController::class, 'barbers']);

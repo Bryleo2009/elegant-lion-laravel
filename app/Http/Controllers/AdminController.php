@@ -119,7 +119,6 @@ class AdminController extends Controller
         $query = Client::query()->withCount([
             'appointments as visits' => fn ($q) => $q->where('status', 'completed'),
             'appointments as no_shows' => fn ($q) => $q->where('status', 'no_show'),
-            'appointments as restriction_eligible' => fn ($q) => $q->where('status', 'no_show'),
         ])->addSelect(['last_no_show_id' => Appointment::select('id')->whereColumn('client_id', 'clients.id')->where('status', 'no_show')->latest('starts_at')->limit(1)]);
         if ($search = trim((string) $request->input('search', ''))) {
             $query->where(fn ($q) => $q->where('name', 'like', "%$search%")
@@ -149,6 +148,17 @@ class AdminController extends Controller
         $client->update($data);
         // Archivar no elimina citas ni historial de inasistencias.
         return response()->json(['client' => $client]);
+    }
+
+    public function bookingRestrictionHistory(Client $client): JsonResponse
+    {
+        return response()->json(['restrictions' => DB::table('client_booking_restrictions as r')
+            ->leftJoin('users as restricted_user', 'restricted_user.id', '=', 'r.restricted_by')
+            ->leftJoin('users as released_user', 'released_user.id', '=', 'r.released_by')
+            ->where('r.client_id', $client->id)
+            ->orderByDesc('r.id')
+            ->get(['r.id', 'r.appointment_id', 'r.reason', 'r.restricted_at', 'r.released_at',
+                'r.release_reason', 'restricted_user.name as restricted_by_name', 'released_user.name as released_by_name'])]);
     }
 
     public function restrictBooking(Request $request, Client $client): JsonResponse

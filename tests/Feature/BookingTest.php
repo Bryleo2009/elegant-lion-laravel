@@ -65,6 +65,7 @@ class BookingTest extends TestCase
         $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertOk();
         $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertOk();
         $this->assertDatabaseCount('client_booking_restrictions', 1);
+        $this->getJson($endpoint)->assertOk()->assertJsonCount(1, 'restrictions')->assertJsonPath('restrictions.0.appointment_id', $appointmentId);
         $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => true]);
         $this->getJson('/api/public/client-lookup?phone='.$data['phone'])
             ->assertExactJson(['exists' => true, 'restricted' => true]);
