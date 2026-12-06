@@ -98,6 +98,27 @@ class BarberPortalController
         ]);
     }
 
+    public function updateSchedules(Request $request, \App\Services\WorkScheduleEditor $editor): JsonResponse
+    {
+        $account = $this->account($request);
+        if (! $account) return $this->respond(['message'=>'Inicia sesión como barbero.'],401);
+        $data = $request->validate([
+            'barber_id'=>['prohibited'],
+            'booking_days_ahead'=>['prohibited'],
+        ] + $editor::rules());
+
+        DB::transaction(function () use ($account,$data,$editor,$request) {
+            // Igual orden de bloqueo que la administración y el motor de reservas.
+            $barber = Barber::whereKey($account->barber_id)->lockForUpdate()->first();
+            $fresh = \App\Models\User::whereKey($account->id)->lockForUpdate()->first();
+            abort_unless($barber && $barber->active && $fresh && ! $fresh->is_admin
+                && $fresh->barber_access_enabled && (int)$fresh->barber_id === (int)$barber->id
+                && $fresh->barber_access_version === $request->session()->get('barber_access_version'),401);
+            $editor->replaceLocked($barber,$data['rules']);
+        },3);
+        return $this->respond(['ok'=>true,'message'=>'Horario actualizado. Las citas existentes se conservan.']);
+    }
+
     public function password(Request $request): JsonResponse
     {
         $account = $this->account($request);

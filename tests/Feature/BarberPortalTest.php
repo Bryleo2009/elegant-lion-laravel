@@ -44,6 +44,38 @@ class BarberPortalTest extends TestCase
         $this->actingAs($account->fresh(),'barber')->getJson('/api/barber/agenda')->assertUnauthorized();
     }
 
+    public function test_barber_can_edit_only_own_weekly_schedule_and_existing_bookings_remain(): void
+    {
+        $barber=Barber::create(['name'=>'Luis','active'=>true,'booking_days_ahead'=>7]);
+        $other=Barber::create(['name'=>'Otro','active'=>true]);
+        $account=User::create(['name'=>'Luis','email'=>'schedule@example.test','password'=>'barber-password-123',
+            'barber_id'=>$barber->id,'barber_access_enabled'=>true,'barber_access_version'=>1,'is_admin'=>false]);
+        WorkSchedule::create(['barber_id'=>$other->id,'weekday'=>1,'opens_at'=>'08:00','closes_at'=>'17:00','enabled'=>true]);
+        $client=Client::create(['name'=>'Cliente','phone'=>'987654321','active'=>true]);
+        $service=Service::create(['name'=>'Corte','duration_minutes'=>30,'price_cents'=>3000]);
+        $appointment=Appointment::create(['barber_id'=>$barber->id,'client_id'=>$client->id,'service_id'=>$service->id,
+            'idempotency_key'=>(string)Str::uuid(),'request_hash'=>hash('sha256','schedule-test'),
+            'starts_at'=>now()->addDay()->setTime(10,0),'ends_at'=>now()->addDay()->setTime(10,30),'status'=>'confirmed','source'=>'web']);
+        $rules=array_map(fn($day)=>['weekday'=>$day,'blocks'=>$day===1?[
+            ['opens_at'=>'09:00','closes_at'=>'12:00'],['opens_at'=>'14:00','closes_at'=>'18:00']
+        ]:[]],range(0,6));
+        $this->putJson('/api/barber/schedules',['rules'=>$rules])->assertUnauthorized();
+        $this->actingAs($account,'barber')->withSession(['barber_access_version'=>1]);
+        $this->putJson('/api/barber/schedules',['barber_id'=>$other->id,'rules'=>$rules])->assertUnprocessable();
+        $this->putJson('/api/barber/schedules',['booking_days_ahead'=>90,'rules'=>$rules])->assertUnprocessable();
+        $this->putJson('/api/barber/schedules',['rules'=>$rules])->assertOk();
+        $this->getJson('/api/barber/schedules')->assertJsonCount(2,'rules.1.blocks')
+            ->assertJsonPath('rules.1.blocks.0.opens_at','09:00');
+        $this->assertDatabaseHas('work_schedules',['barber_id'=>$other->id,'weekday'=>1,'opens_at'=>'08:00:00']);
+        $this->assertSame(7,(int)$barber->fresh()->booking_days_ahead);
+        $this->assertDatabaseHas('appointments',['id'=>$appointment->id,'status'=>'confirmed']);
+        $rules[1]['blocks'][1]['opens_at']='11:00';
+        $this->putJson('/api/barber/schedules',['rules'=>$rules])->assertUnprocessable();
+        $this->getJson('/api/barber/schedules')->assertJsonPath('rules.1.blocks.1.opens_at','14:00');
+        $account->update(['barber_access_enabled'=>false]);
+        $this->actingAs($account->fresh(),'barber')->putJson('/api/barber/schedules',['rules'=>$rules])->assertUnauthorized();
+    }
+
     public function test_barber_login_and_password_reset_invalidate_old_sessions(): void
     {
         $barber=Barber::create(['name'=>'Luis','active'=>true]);

@@ -811,3 +811,17 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
 .barber-week-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px; background:#fbf9f5; border:1px solid #e7dfd3; border-radius:7px; font-size:13px; }
 .barber-week-row > div { display:grid; gap:5px; text-align:right; }
 @media(max-width:520px) { .barber-portal-nav button { font-size:11px; gap:4px; } .barber-portal .profile-appointment .profile-pill { margin-left:0; } }
+
+/* Self-service weekly schedule editor */
+.barber-schedule-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.barber-schedule-form { display:grid; gap:12px; }
+.barber-schedule-day { min-width:0; border:1px solid #ded5c8; border-radius:8px; padding:12px; background:#fbf9f5; display:grid; gap:10px; }
+.barber-schedule-day legend { padding:0 6px; color:#745532; font-size:13px; font-weight:700; }
+.barber-schedule-day > small { color:#746c61; }
+.barber-schedule-block { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; align-items:end; gap:8px; }
+.barber-schedule-block label { display:grid; gap:5px; color:#655e55; font-size:12px; min-width:0; }
+.barber-schedule-block select { width:100%; min-width:0; min-height:44px; border:1px solid #d2c9bc; border-radius:7px; padding:8px; background:#fff; color:#26231f; font:inherit; font-size:14px; }
+.barber-remove-block { width:44px; padding:0; color:#923b33; }
+.barber-add-block { display:inline-flex; align-items:center; gap:6px; justify-self:start; min-height:38px; color:#745532; font-size:13px; font-weight:600; }
+.barber-schedule-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+@media(max-width:520px) { .barber-schedule-day { padding:10px; } .barber-schedule-buttons > button { flex:1 1 auto; } }

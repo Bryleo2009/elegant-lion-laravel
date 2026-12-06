@@ -381,42 +381,18 @@ class AdminController extends Controller
         ]);
     }
 
-    public function scheduleUpdate(Request $request): JsonResponse
+    public function scheduleUpdate(Request $request, \App\Services\WorkScheduleEditor $editor): JsonResponse
     {
         $data = $request->validate([
             'barber_id' => ['required','integer','exists:barbers,id'],
             'booking_days_ahead' => ['required','integer','between:1,90'],
-            'rules' => ['required','array','size:7'],
-            'rules.*.weekday' => ['required','integer','between:0,6','distinct'],
-            'rules.*.blocks' => ['present','array','max:4'],
-            'rules.*.blocks.*.opens_at' => ['required','date_format:H:i'],
-            'rules.*.blocks.*.closes_at' => ['required','date_format:H:i'],
-        ]);
-        foreach ($data['rules'] as $rule) {
-            $blocks = collect($rule['blocks'])->sortBy('opens_at')->values();
-            foreach ($blocks as $index => $block) {
-                if ($block['opens_at'] >= $block['closes_at'] ||
-                    (int) substr($block['opens_at'], 3, 2) % 30 !== 0 ||
-                    (int) substr($block['closes_at'], 3, 2) % 30 !== 0 ||
-                    ($index > 0 && $blocks[$index - 1]['closes_at'] > $block['opens_at'])) {
-                    throw ValidationException::withMessages(['rules' => 'Los bloques deben tener pasos de 30 minutos, fin posterior al inicio y no solaparse.']);
-                }
-            }
-        }
-        DB::transaction(function () use ($data) {
+        ] + $editor::rules());
+        DB::transaction(function () use ($data,$editor) {
             $barber = Barber::whereKey($data['barber_id'])->lockForUpdate()->firstOrFail();
-            $barber->update(['booking_days_ahead' => $data['booking_days_ahead']]);
-            WorkSchedule::where('barber_id', $data['barber_id'])->delete();
-            foreach ($data['rules'] as $rule) {
-                foreach (collect($rule['blocks'])->sortBy('opens_at')->values() as $index => $block) {
-                    WorkSchedule::create([
-                        'barber_id' => $data['barber_id'], 'weekday' => $rule['weekday'], 'sort_order' => $index,
-                        'enabled' => true, 'opens_at' => $block['opens_at'], 'closes_at' => $block['closes_at'],
-                    ]);
-                }
-            }
-        });
-        return response()->json(['ok' => true, 'message' => 'Los cambios aplican a nuevas reservas; no cancelan citas existentes.']);
+            $editor->replaceLocked($barber,$data['rules']);
+            $barber->update(['booking_days_ahead'=>$data['booking_days_ahead']]);
+        },3);
+        return response()->json(['ok'=>true,'message'=>'Los cambios aplican a nuevas reservas; no cancelan citas existentes.']);
     }
 
     public function timeOffStore(Request $request): JsonResponse

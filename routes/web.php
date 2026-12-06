@@ -37,6 +37,7 @@ Route::prefix('api')->group(function () {
         Route::get('/session', [BarberPortalController::class, 'session'])->middleware('throttle:60,1');
         Route::get('/agenda', [BarberPortalController::class, 'agenda'])->middleware('throttle:60,1');
         Route::get('/schedules', [BarberPortalController::class, 'schedules'])->middleware('throttle:60,1');
+        Route::put('/schedules', [BarberPortalController::class, 'updateSchedules'])->middleware('throttle:10,1')->block(10,10);
         Route::patch('/password', [BarberPortalController::class, 'password'])->middleware('throttle:login')->block(10,10);
         Route::post('/logout', [BarberPortalController::class, 'logout'])->block(10,10);
     });
