@@ -6,7 +6,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Barber extends Model
 {
-    protected $fillable = ['name', 'subtitle', 'active', 'sort_order', 'booking_days_ahead'];
+    protected $fillable = ['name', 'subtitle', 'active', 'sort_order', 'booking_days_ahead', 'photo_path'];
+    protected $hidden = ['photo_path'];
+    protected $appends = ['photo_url'];
+    public function getPhotoUrlAttribute(): ?string
+    {
+        return $this->photo_path ? '/api/public/barbers/'.$this->id.'/photo/'.basename($this->photo_path) : null;
+    }
     protected function casts(): array { return ['active' => 'boolean']; }
     public function appointments(): HasMany { return $this->hasMany(Appointment::class); }
     public function schedules(): HasMany { return $this->hasMany(WorkSchedule::class); }

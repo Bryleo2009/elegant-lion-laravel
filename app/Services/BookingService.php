@@ -147,7 +147,8 @@ class BookingService
                 if (! $client->active) $client->update(['active' => true]);
                 $appointment = Appointment::create([
                     'idempotency_key' => $key, 'request_hash' => $hash,
-                    'barber_id' => $barber->id, 'service_id' => $service->id, 'client_id' => $client->id,
+                    'barber_id' => $barber->id, 'barber_original_id' => $barber->id, 'barber_name' => $barber->name,
+                    'service_id' => $service->id, 'client_id' => $client->id,
                     'starts_at' => $start->format('Y-m-d H:i:s'),
                     'ends_at' => $start->addMinutes($service->duration_minutes)->format('Y-m-d H:i:s'),
                     'status' => 'confirmed', 'source' => $source, 'notes' => $data['notes'] ?? null,
@@ -174,7 +175,7 @@ class BookingService
     {
         return DB::transaction(function () use ($appointment, $status, $adminId) {
             // Orden de locks idéntico al de book(): barbero y después reserva.
-            Barber::whereKey($appointment->barber_id)->lockForUpdate()->firstOrFail();
+            if ($appointment->barber_id) Barber::whereKey($appointment->barber_id)->lockForUpdate()->first();
             $appointment = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
             if ($appointment->status === $status) return $appointment;
             $latestEvent = $appointment->status === 'completed'

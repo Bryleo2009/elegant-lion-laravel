@@ -62,7 +62,7 @@ class ClientProfileQuestions
             $anchor = now()->startOfMonth();
             for ($i = -12; $i <= 3; $i++) $months[] = $month($anchor->copy()->addMonths($i));
             $add($attended ? '¿En qué mes fue tu última cita atendida?' : '¿Para qué mes reservaste tu última cita?', $month($date), $months);
-            $add($attended ? '¿Quién fue tu último barbero?' : '¿Qué barbero elegiste en tu última reserva?', $last->barber->name,
+            $add($attended ? '¿Quién fue tu último barbero?' : '¿Qué barbero elegiste en tu última reserva?', $last->barber_display_name,
                 Barber::query()->pluck('name')->all());
             $add($attended ? '¿Cuál fue el último servicio que recibiste?' : '¿Qué servicio elegiste en tu última reserva?', $last->service->name,
                 Service::query()->pluck('name')->all());

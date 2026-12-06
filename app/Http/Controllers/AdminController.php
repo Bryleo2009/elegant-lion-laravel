@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
@@ -209,7 +210,20 @@ class AdminController extends Controller
         }, 3);
     }
 
-    public function barbers(): JsonResponse { return response()->json(['barbers' => Barber::orderBy('sort_order')->orderBy('name')->get()]); }
+    public function barbers(): JsonResponse
+    {
+        return response()->json(['barbers' => Barber::withCount([
+            'appointments as pending_appointments_count' => fn ($q) => $q->where('status', 'confirmed')->where('ends_at', '>', now()),
+        ])->orderBy('sort_order')->orderBy('name')->get()]);
+    }
+
+    private function storeBarberPhoto(Request $request): ?string
+    {
+        if (! $request->hasFile('photo')) return null;
+        $path = $request->file('photo')->store('barber-photos', 'local');
+        if (! $path) throw new \RuntimeException('No se pudo guardar la foto del barbero.');
+        return $path;
+    }
 
     public function barberStore(Request $request): JsonResponse
     {
@@ -217,15 +231,24 @@ class AdminController extends Controller
             'name' => ['required','string','min:2','max:100'],
             'subtitle' => ['nullable','string','max:120'],
             'booking_days_ahead' => ['sometimes','integer','between:1,90'],
+            'photo' => ['nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
         ]);
-        $barber = DB::transaction(function () use ($data) {
-            $barber = Barber::create($data);
-            foreach (range(1, 6) as $day) WorkSchedule::create([
-                'barber_id' => $barber->id, 'weekday' => $day,
-                'sort_order' => 0, 'enabled' => true, 'opens_at' => '10:00:00', 'closes_at' => '19:00:00',
-            ]);
-            return $barber;
-        });
+        unset($data['photo']);
+        $photo = $this->storeBarberPhoto($request);
+        if ($photo) $data['photo_path'] = $photo;
+        try {
+            $barber = DB::transaction(function () use ($data) {
+                $barber = Barber::create($data);
+                foreach (range(1, 6) as $day) WorkSchedule::create([
+                    'barber_id' => $barber->id, 'weekday' => $day,
+                    'sort_order' => 0, 'enabled' => true, 'opens_at' => '10:00:00', 'closes_at' => '19:00:00',
+                ]);
+                return $barber;
+            });
+        } catch (\Throwable $e) {
+            if ($photo) Storage::disk('local')->delete($photo);
+            throw $e;
+        }
         return response()->json(['barber' => $barber], 201);
     }
 
@@ -236,26 +259,63 @@ class AdminController extends Controller
             'subtitle' => ['nullable','string','max:120'],
             'active' => ['sometimes','required','boolean'],
             'booking_days_ahead' => ['sometimes','required','integer','between:1,90'],
+            'photo' => ['nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
+            'remove_photo' => ['sometimes','boolean'],
         ]);
-        $barber->update($data);
+        unset($data['photo'], $data['remove_photo']);
+        $photo = $this->storeBarberPhoto($request);
+        if ($photo) $data['photo_path'] = $photo;
+        elseif ($request->boolean('remove_photo')) $data['photo_path'] = null;
+        try {
+            [$barber, $oldPhoto] = DB::transaction(function () use ($barber, $data) {
+                $barber = Barber::whereKey($barber->id)->lockForUpdate()->firstOrFail();
+                $oldPhoto = $barber->photo_path;
+                $barber->update($data);
+                return [$barber, $oldPhoto];
+            }, 3);
+        } catch (\Throwable $e) {
+            if ($photo) Storage::disk('local')->delete($photo);
+            throw $e;
+        }
+        if ($oldPhoto && $oldPhoto !== $barber->photo_path) Storage::disk('local')->delete($oldPhoto);
         return response()->json(['barber' => $barber]);
     }
 
-    public function barberDestroy(Barber $barber): JsonResponse
+    public function barberDestroy(Request $request, Barber $barber): JsonResponse
     {
-        return DB::transaction(function () use ($barber) {
-            // La reserva bloquea al barbero antes de escribir; usar el mismo orden evita carreras.
+        $request->validate(['cancel_pending' => ['sometimes','boolean']]);
+        $result = DB::transaction(function () use ($request, $barber) {
+            // Mismo orden de locks que el motor de reservas.
             $barber = Barber::whereKey($barber->id)->lockForUpdate()->firstOrFail();
-            if ($barber->appointments()->exists()) {
-                return response()->json([
-                    'message' => 'Este barbero tiene reservas registradas y no puede eliminarse. Desactívalo para conservar el historial.',
-                ], 409);
+            $pending = $barber->appointments()->where('status', 'confirmed')->lockForUpdate()->get();
+            $now = now();
+            $future = $pending->filter(fn ($a) => $a->ends_at->gt($now));
+            if ($future->isNotEmpty() && ! $request->boolean('cancel_pending')) {
+                return ['conflict' => $future->count()];
             }
-            // Las reglas de horario y ausencias se borran por cascada de la FK.
+            foreach ($pending as $appointment) {
+                $status = $appointment->ends_at->lte($now) ? 'completed' : 'cancelled';
+                $appointment->update(['status' => $status]);
+                $appointment->events()->create([
+                    'user_id' => $status === 'completed' ? null : $request->user()->id,
+                    'from_status' => 'confirmed', 'to_status' => $status,
+                    'note' => $status === 'completed' ? AppointmentCompletionService::AUDIT_NOTE : 'Cancelación por eliminación del barbero.',
+                ]);
+            }
+            // Conserva las reservas, los eventos y los snapshots; libera los slots y la FK queda NULL.
+            DB::table('appointments')->where('barber_id', $barber->id)->whereNull('barber_name')->update(['barber_name' => $barber->name]);
+            DB::table('appointments')->where('barber_id', $barber->id)->whereNull('barber_original_id')->update(['barber_original_id' => $barber->id]);
+            DB::table('appointment_slots')->where('barber_id', $barber->id)->delete();
+            $photo = $barber->photo_path;
             $barber->delete();
-
-            return response()->json(['ok' => true, 'message' => 'Barbero eliminado correctamente.']);
+            return ['photo' => $photo, 'cancelled' => $future->count()];
         }, 3);
+        if (isset($result['conflict'])) {
+            return response()->json(['code' => 'BARBER_PENDING_APPOINTMENTS', 'pending_count' => $result['conflict'],
+                'message' => 'Este barbero tiene citas pendientes. Confirma su cancelación antes de eliminarlo.'], 409);
+        }
+        if ($result['photo']) Storage::disk('local')->delete($result['photo']);
+        return response()->json(['ok' => true, 'cancelled' => $result['cancelled'], 'message' => 'Barbero eliminado. Historial conservado.']);
     }
 
     public function services(): JsonResponse { return response()->json(['services' => Service::orderBy('name')->get()]); }

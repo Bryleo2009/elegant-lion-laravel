@@ -452,27 +452,59 @@ class BookingTest extends TestCase
         $this->assertDatabaseCount('time_offs', 0);
     }
 
-    public function test_barber_with_a_booking_cannot_be_deleted_even_if_inactive(): void
+    public function test_barber_deletion_preserves_appointment_history_and_requires_pending_confirmation(): void
     {
         [$barber, $service] = $this->setupCatalog();
+        $originalName = $barber->name;
         $appointment = app(BookingService::class)->book($this->bookingData($barber, $service));
         $admin = User::create([
             'name' => 'Owner', 'email' => 'keep-history@example.test',
             'password' => 'a-long-password-for-tests', 'is_admin' => true,
         ]);
-
-        $barber->update(['active' => false]);
+        $barber->update(['name' => 'Nombre cambiado', 'active' => false]);
         $this->actingAs($admin)->deleteJson("/api/admin/barbers/{$barber->id}")
-            ->assertStatus(409);
-        $this->assertDatabaseHas('barbers', ['id' => $barber->id, 'active' => 0]);
-        $this->assertDatabaseHas('appointments', ['id' => $appointment->id]);
+            ->assertStatus(409)->assertJsonPath('code', 'BARBER_PENDING_APPOINTMENTS');
+        $this->assertDatabaseHas('barbers', ['id' => $barber->id]);
+        $this->deleteJson("/api/admin/barbers/{$barber->id}", ['cancel_pending' => true])
+            ->assertOk()->assertJsonPath('cancelled', 1);
+        $this->assertDatabaseMissing('barbers', ['id' => $barber->id]);
+        $this->assertDatabaseHas('appointments', ['id' => $appointment->id, 'barber_id' => null,
+            'barber_original_id' => $barber->id, 'barber_name' => $originalName, 'status' => 'cancelled']);
+        $this->assertDatabaseHas('appointment_events', ['appointment_id' => $appointment->id, 'to_status' => 'cancelled']);
+        $this->assertDatabaseMissing('appointment_slots', ['appointment_id' => $appointment->id]);
+        $this->getJson('/api/admin/appointments?date='.$appointment->starts_at->format('Y-m-d'))
+            ->assertOk()->assertJsonPath('appointments.0.barber_name', $originalName);
+    }
 
-        // Ni siquiera una reserva cancelada puede perder su relación histórica.
-        $this->patchJson("/api/admin/appointments/{$appointment->id}/status", [
-            'status' => 'cancelled',
-        ])->assertOk();
-        $this->deleteJson("/api/admin/barbers/{$barber->id}")->assertStatus(409);
-        $this->assertDatabaseHas('appointments', ['id' => $appointment->id]);
+    public function test_admin_can_delete_barber_with_completed_history(): void
+    {
+        [$barber, $service] = $this->setupCatalog();
+        $appointment = app(BookingService::class)->book($this->bookingData($barber, $service));
+        $admin = User::create(['name' => 'Owner', 'email' => 'history-delete@example.test',
+            'password' => 'a-long-password-for-tests', 'is_admin' => true]);
+        $this->travelTo($appointment->ends_at->copy()->addMinute());
+        $this->actingAs($admin)->deleteJson("/api/admin/barbers/{$barber->id}")->assertOk();
+        $this->assertDatabaseHas('appointments', ['id' => $appointment->id, 'status' => 'completed',
+            'barber_id' => null, 'barber_original_id' => $barber->id, 'barber_name' => $barber->name]);
+        $this->travelBack();
+    }
+
+    public function test_admin_can_upload_update_and_remove_barber_photo(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $admin = User::create(['name' => 'Owner', 'email' => 'photo-admin@example.test',
+            'password' => 'a-long-password-for-tests', 'is_admin' => true]);
+        $file = \Illuminate\Http\UploadedFile::fake()->image('barber.jpg', 100, 100);
+        $result = $this->actingAs($admin)->post('/api/admin/barbers', [
+            'name' => 'Luis Pérez', 'subtitle' => 'Cortes clásicos', 'photo' => $file,
+        ], ['Accept' => 'application/json'])->assertCreated();
+        $barber = Barber::findOrFail($result->json('barber.id'));
+        \Illuminate\Support\Facades\Storage::disk('local')->assertExists($barber->photo_path);
+        $url = $result->json('barber.photo_url');
+        $this->get($url)->assertOk();
+        $this->patchJson("/api/admin/barbers/{$barber->id}", ['subtitle' => 'Especialista', 'remove_photo' => true])
+            ->assertOk()->assertJsonPath('barber.subtitle', 'Especialista')->assertJsonPath('barber.photo_url', null);
+        \Illuminate\Support\Facades\Storage::disk('local')->assertMissing($barber->photo_path);
     }
 
     public function test_non_admin_cannot_delete_barber(): void

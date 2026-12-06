@@ -18,12 +18,23 @@ class PublicBookingController extends Controller
     public function setup(): JsonResponse
     {
         return response()->json([
-            'barbers' => Barber::where('active', true)->orderBy('sort_order')->orderBy('name')->get(['id','name','subtitle','booking_days_ahead']),
+            'barbers' => Barber::where('active', true)->orderBy('sort_order')->orderBy('name')->get(['id','name','subtitle','booking_days_ahead','photo_path']),
             'services' => Service::where('active', true)->orderBy('price_cents')->get(['id','name','duration_minutes','price_cents']),
             'notice_minutes' => config('booking.notice_minutes'),
             'days_ahead' => config('booking.days_ahead'),
             'today' => now()->toDateString(),
             'booking_contact_whatsapp' => config('booking.contact_whatsapp'),
+        ]);
+    }
+
+    public function barberPhoto(Barber $barber, string $filename)
+    {
+        abort_unless($barber->photo_path && basename($barber->photo_path) === $filename, 404);
+        $disk = \Illuminate\Support\Facades\Storage::disk('local');
+        abort_unless($disk->exists($barber->photo_path), 404);
+        return $disk->response($barber->photo_path, null, [
+            'Cache-Control' => 'public, max-age=3600',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
@@ -106,7 +117,7 @@ class PublicBookingController extends Controller
                 'status' => $appointment->status,
                 'date' => $appointment->starts_at->format('Y-m-d'),
                 'time' => $appointment->starts_at->format('H:i'),
-                'barber' => $appointment->barber->name,
+                'barber' => $appointment->barber_display_name,
                 'service' => $appointment->service->name,
                 'name' => $appointment->client->name,
             ]], 201);

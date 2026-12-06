@@ -184,10 +184,13 @@ onMounted(async () => {
             </div>
             <span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span>
           </article>
-          <div v-if="profile.last_page>1" class="profile-pagination">
-            <button class="profile-secondary" :disabled="busy || profile.page<=1" @click="changePage(profile.page-1)">Anterior</button>
-            <span>Página {{profile.page}} de {{profile.last_page}}</span>
-            <button class="profile-secondary" :disabled="busy || profile.page>=profile.last_page" @click="changePage(profile.page+1)">Siguiente</button>
+          <div v-if="profile.total>0" class="profile-history-footer">
+            <p class="profile-history-count">Mostrando {{profile.from}}–{{profile.to}} de {{profile.total}} reservas</p>
+            <nav v-if="profile.last_page>1" class="profile-pagination" aria-label="Paginación del historial">
+              <button class="profile-secondary" :disabled="busy || profile.page<=1" @click="changePage(profile.page-1)"><ArrowLeft :size="15"/> Anterior</button>
+              <span>Página {{profile.page}} de {{profile.last_page}}</span>
+              <button class="profile-secondary" :disabled="busy || profile.page>=profile.last_page" @click="changePage(profile.page+1)">Siguiente <ArrowRight :size="15"/></button>
+            </nav>
           </div>
         </section>
       </template>

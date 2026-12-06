@@ -52,7 +52,10 @@ let clientRequestSequence = 0
 const clientSearch = ref('')
 const restrictionHistory = ref(null)
 const newClient = ref({name: '', phone: '', notes: ''})
-const newBarber = ref({name: '', subtitle: ''})
+const newBarber = ref({name: '', subtitle: '', photo: null})
+const editingBarber = ref(null)
+const barberPhotoInput = ref(null)
+const barberPhotoAccept = 'image/jpeg,image/png,image/webp'
 const newService = ref({name: '', duration_minutes: 30, price: ''})
 const scheduleBarber = ref(null)
 const rules = ref([])
@@ -129,9 +132,9 @@ async function api(path, options = {}) {
   const token = document.querySelector('meta[name="csrf-token"]')?.content || ''
   const response = await fetch(path, {
     credentials: 'same-origin',
-    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+    headers: { 'Accept': 'application/json', ...(options.body instanceof FormData ? {} : {'Content-Type': 'application/json'}), 'X-CSRF-TOKEN': token },
     ...options,
-    body: options.body ? JSON.stringify(options.body) : undefined,
+    body: options.body instanceof FormData ? options.body : options.body ? JSON.stringify(options.body) : undefined,
   })
   let data = {}
   try { data = await response.json() } catch (_) {}
@@ -140,6 +143,7 @@ async function api(path, options = {}) {
     const err = new Error(violations || data.message || `Error HTTP ${response.status}`)
     err.status = response.status
     err.code = data.code
+    err.data = data
     throw err
   }
   return data
@@ -407,18 +411,37 @@ async function toggleClient(c) {
   try { await api(`/api/admin/clients/${c.id}`, {method:'PATCH',body:{active:!c.active}}); notify('Cliente actualizado'); await loadClients() }
   catch(e) { fail(e) }
 }
+function resetBarberForm() {
+  editingBarber.value = null
+  newBarber.value = {name:'',subtitle:'',photo:null,remove_photo:false}
+  if (barberPhotoInput.value) barberPhotoInput.value.value = ''
+}
+function selectBarberPhoto(event) {
+  newBarber.value.photo = event.target.files?.[0] || null
+  if (newBarber.value.photo) newBarber.value.remove_photo = false
+}
 async function saveBarber() {
+  if (busy.value) return
   busy.value = true
   try {
-    await api('/api/admin/barbers', {method:'POST',body:newBarber.value})
-    newBarber.value = {name:'',subtitle:''}; notify('Barbero agregado'); await loadAdmin()
+    const payload = new FormData()
+    payload.append('name', newBarber.value.name.trim())
+    payload.append('subtitle', newBarber.value.subtitle || '')
+    if (newBarber.value.photo) payload.append('photo', newBarber.value.photo)
+    if (editingBarber.value) {
+      payload.append('_method','PATCH')
+      if (newBarber.value.remove_photo) payload.append('remove_photo','1')
+    }
+    const id = editingBarber.value?.id
+    await api(id ? '/api/admin/barbers/'+id : '/api/admin/barbers', {method:'POST',body:payload})
+    resetBarberForm(); notify(id ? 'Barbero actualizado' : 'Barbero agregado'); await loadAdmin()
   } catch(e) { fail(e) } finally { busy.value = false }
 }
-async function editBarber(b) {
-  const name = window.prompt('Nombre del barbero', b.name)
-  if (!name || name === b.name) return
-  try { await api(`/api/admin/barbers/${b.id}`, {method:'PATCH',body:{name}}); notify('Nombre actualizado'); await loadAdmin() }
-  catch(e) { fail(e) }
+function editBarber(b) {
+  editingBarber.value = b
+  newBarber.value = {name:b.name, subtitle:b.subtitle || '', photo:null, remove_photo:false}
+  if (barberPhotoInput.value) barberPhotoInput.value.value = ''
+  document.getElementById('barber-editor')?.scrollIntoView({behavior:'smooth',block:'nearest'})
 }
 async function toggleBarber(b) {
   if (b.active && !window.confirm('Al desactivarlo no aparecerá para nuevas reservas. Las citas actuales seguirán registradas. ¿Continuar?')) return
@@ -426,16 +449,24 @@ async function toggleBarber(b) {
   catch(e) { fail(e) }
 }
 async function deleteBarber(b) {
-  if (busy.value || !window.confirm(`¿Eliminar definitivamente a "${b.name}"? Esta acción no se puede deshacer. Si tiene reservas registradas, no se eliminará.`)) return
+  if (busy.value || !window.confirm(`¿Eliminar definitivamente a "${b.name}"? Se conservará el historial de sus reservas y se eliminarán sus horarios.`)) return
   busy.value = true
   try {
-    await api(`/api/admin/barbers/${b.id}`, {method:'DELETE'})
+    let result
+    try {
+      result = await api(`/api/admin/barbers/${b.id}`, {method:'DELETE'})
+    } catch(e) {
+      if (e.code !== 'BARBER_PENDING_APPOINTMENTS') throw e
+      if (!window.confirm(`Este barbero tiene ${e.data.pending_count} citas pendientes o en curso. ¿Confirmas cancelar todas esas citas y eliminar al barbero? Deberás coordinar las citas afectadas con los clientes.`)) return
+      result = await api(`/api/admin/barbers/${b.id}`, {method:'DELETE',body:{cancel_pending:true}})
+    }
+    if (editingBarber.value?.id === b.id) resetBarberForm()
     if (String(agendaBarberId.value) === String(b.id)) agendaBarberId.value = ''
     if (Number(scheduleBarber.value) === Number(b.id)) scheduleBarber.value = null
     if (Number(manual.value.barber_id) === Number(b.id)) manual.value.barber_id = null
     setup.value.barbers = setup.value.barbers.filter(barber => barber.id !== b.id)
     await loadAdmin()
-    notify('Barbero eliminado correctamente')
+    notify(result.cancelled ? 'Barbero eliminado; '+result.cancelled+' citas canceladas.' : 'Barbero eliminado. Historial conservado.')
   } catch(e) { fail(e) } finally { busy.value = false }
 }
 async function loadSchedules() {
@@ -654,7 +685,7 @@ onBeforeUnmount(() => {
               <legend>Profesional</legend>
               <div class="barber-choice-grid">
                 <button v-for="b in setup.barbers" :key="b.id" type="button" class="barber-choice" :class="{selected:barberId===b.id}" @click="chooseBarber(b.id)" :aria-pressed="barberId===b.id">
-                  <span class="barber-avatar">{{b.name.substring(0,1).toUpperCase()}}</span>
+                  <span class="barber-avatar"><img v-if="b.photo_url" :src="b.photo_url" alt="" @error="b.photo_url=null"/><template v-else>{{b.name.substring(0,1).toUpperCase()}}</template></span>
                   <span><strong>{{b.name}}</strong><small>{{b.subtitle || 'Barbero profesional'}}</small><small v-if="noPreviewSlots(b)" class="barber-unavailable">Sin turnos en los próximos {{previewDays}} días</small></span>
                   <span class="choice-check"><Check :size="15" /></span>
                 </button>
@@ -801,7 +832,7 @@ onBeforeUnmount(() => {
                   <div v-if="appointmentDisplayState(a,adminNowKey)!=='upcoming' && (index===0 || appointmentDisplayState(displayedAppointments[index-1],adminNowKey)==='upcoming')" class="appointment-history-divider"><span>Historial del día</span><small>Finalizadas o con hora vencida</small></div>
                   <article class="appointment-card" :class="[`is-${appointmentDisplayState(a,adminNowKey)}`,{'is-muted':appointmentDisplayState(a,adminNowKey)!=='upcoming'}]">
                     <div class="appt-time"><strong>{{a.time || a.starts_at?.slice(11,16)}}</strong><small>{{a.service?.duration_minutes}} MIN</small></div>
-                    <div class="appt-main"><div class="appt-top"><strong>{{a.client?.name}}</strong><span v-if="a.client?.booking_restricted" class="restriction-badge">Restringido</span><span v-if="appointmentDisplayState(a,adminNowKey)==='past'" class="status-pill past">Hora pasada</span><span v-else class="status-pill" :class="a.status">{{a.status==='completed' && a.auto_completed ? 'Atendida (automática)' : statusLabel(a.status)}}</span></div><p>{{a.service?.name}} · {{a.barber?.name}}</p><div class="appointment-contact"><a :href="'tel:'+a.client?.phone" class="phone-link"><Phone :size="12"/> {{a.client?.phone}}</a><a :href="whatsappContactUrl(a.client?.phone,a.client?.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link" aria-label="Contactar por WhatsApp"><MessageCircle :size="14"/> WhatsApp</a><template v-if="['no_show','cancelled'].includes(a.status) || a.client?.booking_restricted"><button v-if="a.client?.booking_restricted" type="button" class="booking-restriction-action enable" @click="releaseClient(a.client)" :disabled="busy"><ShieldCheck :size="14"/> Habilitar reservas</button><button v-else type="button" class="booking-restriction-action restrict" @click="restrictClient(a.client,a.id)" :disabled="busy"><Ban :size="14"/> Restringir reservas</button></template></div><div v-if="a.status==='confirmed' || (a.status==='completed' && a.auto_completed)" class="appt-actions"><button v-if="a.status==='confirmed'" @click="changeStatus(a,'completed')" :disabled="busy"><CheckCircle2 :size="14"/> Atendió</button><button @click="changeStatus(a,'no_show')" :disabled="busy"><Ban :size="14"/> {{a.status==='completed' ? 'Corregir: no asistió' : 'No asistió'}}</button><button v-if="a.status==='confirmed'" @click="changeStatus(a,'cancelled')" :disabled="busy" class="danger-text">Cancelar</button></div></div>
+                    <div class="appt-main"><div class="appt-top"><strong>{{a.client?.name}}</strong><span v-if="a.client?.booking_restricted" class="restriction-badge">Restringido</span><span v-if="appointmentDisplayState(a,adminNowKey)==='past'" class="status-pill past">Hora pasada</span><span v-else class="status-pill" :class="a.status">{{a.status==='completed' && a.auto_completed ? 'Atendida (automática)' : statusLabel(a.status)}}</span></div><p>{{a.service?.name}} · {{a.barber_name || a.barber?.name || 'Profesional eliminado'}}</p><div class="appointment-contact"><a :href="'tel:'+a.client?.phone" class="phone-link"><Phone :size="12"/> {{a.client?.phone}}</a><a :href="whatsappContactUrl(a.client?.phone,a.client?.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link" aria-label="Contactar por WhatsApp"><MessageCircle :size="14"/> WhatsApp</a><template v-if="['no_show','cancelled'].includes(a.status) || a.client?.booking_restricted"><button v-if="a.client?.booking_restricted" type="button" class="booking-restriction-action enable" @click="releaseClient(a.client)" :disabled="busy"><ShieldCheck :size="14"/> Habilitar reservas</button><button v-else type="button" class="booking-restriction-action restrict" @click="restrictClient(a.client,a.id)" :disabled="busy"><Ban :size="14"/> Restringir reservas</button></template></div><div v-if="a.status==='confirmed' || (a.status==='completed' && a.auto_completed)" class="appt-actions"><button v-if="a.status==='confirmed'" @click="changeStatus(a,'completed')" :disabled="busy"><CheckCircle2 :size="14"/> Atendió</button><button @click="changeStatus(a,'no_show')" :disabled="busy"><Ban :size="14"/> {{a.status==='completed' ? 'Corregir: no asistió' : 'No asistió'}}</button><button v-if="a.status==='confirmed'" @click="changeStatus(a,'cancelled')" :disabled="busy" class="danger-text">Cancelar</button></div></div>
                   </article>
                 </template>
               </div>
@@ -823,10 +854,28 @@ onBeforeUnmount(() => {
 
             <template v-else-if="activeTab==='equipo'">
               <div class="panel-head"><div><span class="overline">PERSONAL</span><h2>Barberos</h2></div><span class="counter">{{barbers.length}} en total</span></div>
-              <div class="simple-list"><div v-for="b in barbers" :key="b.id" class="simple-row staff-row"><span class="staff-info"><span class="staff-avatar">{{b.name[0]}}</span><span><strong>{{b.name}}</strong><small>{{b.subtitle || 'Barbero'}}</small></span></span><span class="row-controls"><button class="icon-button" @click="editBarber(b)" aria-label="Editar nombre"><Pencil :size="16"/></button><button class="text-action" :class="{'danger-text':b.active}" @click="toggleBarber(b)" :disabled="busy">{{b.active?'Desactivar':'Activar'}}</button><button class="icon-button delete-button" type="button" @click="deleteBarber(b)" :disabled="busy" :aria-label="'Eliminar a '+b.name" :title="'Eliminar a '+b.name"><Trash2 :size="16"/></button></span></div></div>
-              <div class="divider"></div><h3 class="subheading">Agregar barbero</h3>
-              <form class="inline-form" @submit.prevent="saveBarber"><label class="form-label">Nombre<input v-model="newBarber.name" required minlength="2" placeholder="Nombre completo"/></label><label class="form-label">Descripción<input v-model="newBarber.subtitle" placeholder="Especialista en degradados"/></label><button class="secondary-button" type="submit" :disabled="busy"><Plus :size="16"/> Agregar</button></form>
-              <p class="field-hint">Puedes eliminar definitivamente a un barbero sin reservas registradas. Si ya tiene citas en su historial, desactívalo para conservarlas.</p>
+              <div class="simple-list">
+                <div v-for="b in barbers" :key="b.id" class="simple-row staff-row">
+                  <span class="staff-info"><span class="staff-avatar"><img v-if="b.photo_url" :src="b.photo_url" alt="" @error="b.photo_url=null"/><template v-else>{{b.name[0]}}</template></span><span><strong>{{b.name}}</strong><small>{{b.subtitle || 'Barbero'}}</small><small v-if="b.pending_appointments_count">{{b.pending_appointments_count}} citas pendientes</small></span></span>
+                  <span class="row-controls"><button class="icon-button" @click="editBarber(b)" :disabled="busy" aria-label="Editar barbero"><Pencil :size="16"/></button><button class="text-action" :class="{'danger-text':b.active}" @click="toggleBarber(b)" :disabled="busy">{{b.active?'Desactivar':'Activar'}}</button><button class="icon-button delete-button" type="button" @click="deleteBarber(b)" :disabled="busy" :aria-label="'Eliminar a '+b.name"><Trash2 :size="16"/></button></span>
+                </div>
+                <div v-if="!barbers.length" class="quiet-empty">Aún no hay barberos registrados.</div>
+              </div>
+              <div class="divider"></div>
+              <section id="barber-editor" class="barber-editor">
+                <h3 class="subheading">{{editingBarber?'Editar barbero':'Agregar barbero'}}</h3>
+                <form class="barber-editor-form" @submit.prevent="saveBarber">
+                  <div class="barber-editor-photo">
+                    <span class="staff-avatar barber-editor-avatar"><img v-if="editingBarber?.photo_url && !newBarber.remove_photo" :src="editingBarber.photo_url" alt="Foto actual"/><template v-else>{{newBarber.name.trim().charAt(0).toUpperCase() || 'B'}}</template></span>
+                    <label class="form-label">Foto del barbero<input ref="barberPhotoInput" type="file" :accept="barberPhotoAccept" @change="selectBarberPhoto"/><small>JPG, PNG o WEBP · máximo 3 MB.</small></label>
+                    <button v-if="editingBarber?.photo_url && !newBarber.remove_photo" class="text-action danger-text" type="button" @click="newBarber.remove_photo=true;newBarber.photo=null;if(barberPhotoInput)barberPhotoInput.value=''">Quitar foto</button>
+                  </div>
+                  <label class="form-label">Nombre<input v-model="newBarber.name" required minlength="2" maxlength="100" placeholder="Nombre completo"/></label>
+                  <label class="form-label">Descripción<input v-model="newBarber.subtitle" maxlength="120" placeholder="Especialista en degradados"/></label>
+                  <div class="barber-editor-actions"><button class="gold-button" type="submit" :disabled="busy"><component :is="editingBarber?Save:Plus" :size="16"/> {{editingBarber?'Guardar cambios':'Agregar barbero'}}</button><button v-if="editingBarber" type="button" class="secondary-button" @click="resetBarberForm" :disabled="busy">Cancelar</button></div>
+                </form>
+              </section>
+              <p class="field-hint">Eliminar un barbero conserva su historial de reservas. Si tiene citas pendientes, deberás confirmar su cancelación.</p>
             </template>
 
             <template v-else-if="activeTab==='clientes'">

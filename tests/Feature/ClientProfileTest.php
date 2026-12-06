@@ -70,6 +70,30 @@ class ClientProfileTest extends TestCase
         $this->getJson('/api/profile')->assertUnauthorized();
     }
 
+    public function test_profile_history_is_paginated_and_preserves_deleted_barber_name(): void
+    {
+        $client = $this->client();
+        $original = $client->appointments()->first();
+        $barber = $original->barber;
+        for ($i = 1; $i <= 6; $i++) {
+            $copy = $original->replicate();
+            $copy->idempotency_key = (string) Str::uuid();
+            $copy->starts_at = $original->starts_at->copy()->subDays($i);
+            $copy->ends_at = $original->ends_at->copy()->subDays($i);
+            $copy->save();
+        }
+        $barber->delete();
+        $token = bin2hex(random_bytes(32));
+        DB::table('client_profile_sessions')->insert([
+            'token_hash' => hash('sha256', $token), 'client_id' => $client->id, 'expires_at' => now()->addHour(),
+        ]);
+        $this->withCookie('elegant_lion_profile', $token)->getJson('/api/profile?page=1')
+            ->assertOk()->assertJsonCount(5, 'history')->assertJsonPath('total', 7)
+            ->assertJsonPath('last_page', 2)->assertJsonPath('history.0.barber', $barber->name);
+        $this->getJson('/api/profile?page=2')->assertOk()->assertJsonCount(2, 'history')
+            ->assertJsonPath('page', 2)->assertJsonPath('from', 6)->assertJsonPath('to', 7);
+    }
+
     public function test_only_authenticated_client_can_change_own_name(): void
     {
         $client = $this->client();

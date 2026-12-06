@@ -172,19 +172,21 @@ class ClientProfileController extends Controller
         // Nunca aceptar client_id ni teléfono desde el frontend para consultar el historial.
         $map = fn ($a) => [
             'id' => $a->id, 'date' => $a->starts_at->format('Y-m-d'), 'time' => $a->starts_at->format('H:i'),
-            'status' => $a->status, 'service' => $a->service->name, 'barber' => $a->barber->name,
+            'status' => $a->status, 'service' => $a->service->name, 'barber' => $a->barber_display_name,
         ];
         $upcoming = $client->appointments()->with(['service:id,name', 'barber:id,name'])
             ->where('status', 'confirmed')->where('ends_at', '>', now())->orderBy('starts_at')->limit(30)->get()->map($map);
         $history = $client->appointments()->with(['service:id,name', 'barber:id,name'])
             ->where(fn ($q) => $q->where('status', '!=', 'confirmed')->orWhere('ends_at', '<=', now()))
-            ->orderByDesc('starts_at')->orderByDesc('id')->paginate(10);
+            ->orderByDesc('starts_at')->orderByDesc('id')->paginate(5);
         return $this->response([
             'name' => $client->name,
             'booking_restricted' => (bool) $client->booking_restricted,
             'upcoming' => $upcoming,
             'history' => $history->getCollection()->map($map)->values(),
             'page' => $history->currentPage(), 'last_page' => $history->lastPage(),
+            'total' => $history->total(), 'per_page' => $history->perPage(),
+            'from' => $history->firstItem(), 'to' => $history->lastItem(),
         ]);
     }
 

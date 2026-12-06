@@ -695,3 +695,15 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
 .profile-appointment-description p { margin-top:2px; font-size:13px; }
 .profile-appointment .profile-pill { flex:none; margin-top:2px; }
 @media(max-width:520px) { .profile-identity { gap:12px; } .profile-avatar { flex-basis:46px; width:46px; height:46px; font-size:25px; } .profile-summary > .profile-account-actions { width:100%; } .profile-account-actions button { flex:1 1 auto; } .profile-appointment { padding:14px; } .profile-appointment-main { flex-basis:100%; } .profile-appointment .profile-pill { margin-left:28px; } }
+
+/* Barber photos and directory editor. */
+.barber-avatar, .staff-avatar { overflow:hidden; }
+.barber-avatar img, .staff-avatar img { display:block; width:100%; height:100%; object-fit:cover; border-radius:50%; }
+.barber-editor-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:14px; }
+.barber-editor-photo { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding:14px; background:#f5f1ea; border:1px solid #ddd4c8; border-radius:8px; }
+.barber-editor-photo .form-label { flex:1 1 180px; min-width:0; }
+.admin-page .barber-editor-avatar { width:72px; height:72px; flex-basis:72px; font-size:32px; }
+.barber-editor-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:10px; }
+.profile-history-footer { display:grid; gap:10px; border-top:1px solid #e7dfd3; padding-top:14px; margin-top:4px; }
+.profile-history-count { font-size:12px; }
+@media(max-width:560px) { .barber-editor-form { grid-template-columns:minmax(0,1fr); } .barber-editor-photo { padding:10px; } }
