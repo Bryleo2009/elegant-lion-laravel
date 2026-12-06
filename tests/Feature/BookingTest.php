@@ -523,6 +523,18 @@ class BookingTest extends TestCase
         $this->travelBack();
     }
 
+    public function test_barber_photo_limits_respect_php_and_multipart_overhead(): void
+    {
+        $class = \App\Services\BarberPhotoLimits::class;
+        $this->assertSame(2 * 1024 * 1024, $class::effectiveMaxBytes(2 * 1024 * 1024, 8 * 1024 * 1024));
+        $this->assertSame(3 * 1024 * 1024, $class::effectiveMaxBytes(5 * 1024 * 1024, 0));
+        $this->assertSame(1024 * 1024 - 65536, $class::effectiveMaxBytes(5 * 1024 * 1024, 1024 * 1024));
+        $this->assertSame(0, $class::effectiveMaxBytes(0, 0));
+        $admin = User::create(['name'=>'Owner','email'=>'limits@example.test','password'=>'long-password-123','is_admin'=>true]);
+        $this->actingAs($admin)->getJson('/api/admin/barbers')->assertOk()
+            ->assertJsonStructure(['photo_limits'=>['enabled','max_bytes','max_dimension','mime_types']]);
+    }
+
     public function test_failed_barber_photo_upload_returns_friendly_validation_error(): void
     {
         $admin = User::create(['name' => 'Owner', 'email' => 'upload-error@example.test',

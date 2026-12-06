@@ -218,7 +218,9 @@ class AdminController extends Controller
     {
         return response()->json(['barbers' => Barber::with('account:id,barber_id,email,barber_access_enabled')->withCount([
             'appointments as pending_appointments_count' => fn ($q) => $q->where('status', 'confirmed')->where('ends_at', '>', now()),
-        ])->orderBy('sort_order')->orderBy('name')->get()]);
+        ])->orderBy('sort_order')->orderBy('name')->get(),
+            'photo_limits' => app(\App\Services\BarberPhotoLimits::class)->limits(),
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     private function barberPhotoMessages(): array
