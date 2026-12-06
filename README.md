@@ -22,7 +22,7 @@ php artisan serve
 ```
 
 - Cliente: `http://localhost:8000/`
-- Administrador: `http://localhost:8000/admin`
+- Personal (administradores y barberos): `http://localhost:8000/login`
 
 `admin:create` pide una contraseña de mínimo 12 caracteres de manera interactiva. No se publica ningún usuario/contraseña por defecto.
 
@@ -151,3 +151,7 @@ Administración > Barberos > icono de escudo: crear acceso con correo único y c
 El límite de aplicación es 3 MiB por foto (JPG, PNG, WEBP). Configurar PHP con `file_uploads = On`, `upload_max_filesize = 5M` y `post_max_size = 10M` para permitir el multipart y sus campos. En Windows, localizar el php.ini con `php --ini`, revisar los límites con `php -i` y reiniciar `php artisan serve`. En producción aplicar los límites en el php.ini del PHP-FPM que atiende el sitio (no únicamente CLI), reiniciar/recargar el servicio y configurar `client_max_body_size 10m;` en el virtualhost Nginx. Verificar que el directorio temporal de PHP y el disco local sean escribibles. Los errores de transporte y HTTP 413 se muestran en español; cambiar Laravel por sí solo no modifica los límites del servidor.
 
 La interfaz consulta los límites PHP efectivos en /api/admin/barbers y optimiza imágenes en el navegador antes de subirlas: lado mayor hasta 1024 px, objetivo máximo 512 KiB o el límite PHP si es menor, WebP con alternativa JPEG. Se conservan proporciones; fotos pequeñas compatibles se mantienen sin recomprimir. El archivo fuente admite hasta 25 MiB y 64 megapíxeles como límite de procesamiento. La UI muestra peso original/final, progreso y errores inline; Laravel mantiene la validación final de 3 MiB y 4096 px. Los límites de proxies externos no se pueden consultar automáticamente desde PHP; HTTP 413 se maneja en el formulario.
+
+## Acceso unificado del personal
+
+Administradores y barberos inician sesión en /login mediante POST /api/login. El servidor identifica el rol y redirige a /admin (administración) o /barbero (agenda y horarios propios). Se mantienen guards web y barber separados, se revoca el otro acceso al iniciar sesión y se regenera el identificador de sesión. Las vistas privadas redirigen a /login si no hay sesión o al panel correspondiente si el rol es diferente. Cierre unificado mediante POST /api/logout. El acceso de clientes sigue en /perfil. No se cambian las credenciales existentes ni se requieren migraciones.

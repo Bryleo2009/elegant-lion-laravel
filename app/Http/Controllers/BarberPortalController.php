@@ -23,11 +23,7 @@ class BarberPortalController
 
     private function account(Request $request): ?\App\Models\User
     {
-        $account = Auth::guard('barber')->user();
-        if (! $account || $account->is_admin || ! $account->barber_id || ! $account->barber_access_enabled
-            || $request->session()->get('barber_access_version') !== $account->barber_access_version
-            || ! Barber::whereKey($account->barber_id)->where('active',true)->exists()) return null;
-        return $account;
+        return app(\App\Services\StaffAccess::class)->barberAccount($request);
     }
 
     private function profile(\App\Models\User $account): array
@@ -35,25 +31,6 @@ class BarberPortalController
         $barber = Barber::findOrFail($account->barber_id);
         return ['id'=>$barber->id,'name'=>$barber->name,'subtitle'=>$barber->subtitle,
             'photo_url'=>$barber->photo_url,'email'=>$account->email];
-    }
-
-    public function login(Request $request): JsonResponse
-    {
-        $request->merge(['email'=>mb_strtolower(trim((string)$request->input('email','')))]);
-        $data = $request->validate(['email'=>['required','email','max:191'],'password'=>['required','string','max:72']]);
-        $guard = Auth::guard('barber');
-        if (! $guard->attempt($data + ['is_admin'=>false,'barber_access_enabled'=>true], false)) {
-            throw ValidationException::withMessages(['email'=>'Credenciales incorrectas o acceso deshabilitado.']);
-        }
-        $account = $guard->user();
-        if (! $account->barber_id || ! Barber::whereKey($account->barber_id)->where('active',true)->exists()) {
-            $guard->logout();
-            $request->session()->forget('barber_access_version');
-            throw ValidationException::withMessages(['email'=>'Credenciales incorrectas o acceso deshabilitado.']);
-        }
-        $request->session()->regenerate();
-        $request->session()->put('barber_access_version',$account->barber_access_version);
-        return $this->respond(['profile'=>$this->profile($account),'csrf_token'=>csrf_token()]);
     }
 
     public function session(Request $request): JsonResponse
@@ -141,10 +118,4 @@ class BarberPortalController
         return $this->respond(['ok'=>true,'csrf_token'=>csrf_token()]);
     }
 
-    public function logout(Request $request): JsonResponse
-    {
-        Auth::guard('barber')->logout();
-        $request->session()->forget('barber_access_version');
-        return $this->respond(['ok'=>true]);
-    }
 }

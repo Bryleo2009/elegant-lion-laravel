@@ -22,31 +22,11 @@ use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
-    public function login(Request $request): JsonResponse
-    {
-        $data = $request->validate(['email' => ['required','email'], 'password' => ['required','string']]);
-        if (! Auth::attempt($data)) throw ValidationException::withMessages(['email' => 'Credenciales incorrectas.']);
-        if (! $request->user()?->is_admin) {
-            Auth::logout();
-            throw ValidationException::withMessages(['email' => 'No tienes permisos de administración.']);
-        }
-        $request->session()->regenerate();
-        return response()->json(['user' => $request->user()->only(['id','name','email'])]);
-    }
-
-    public function logout(Request $request): JsonResponse
-    {
-        Auth::logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-        return response()->json(['ok' => true, 'csrf_token' => csrf_token()]);
-    }
-
     public function session(Request $request): JsonResponse
     {
         return response()->json([
             'user' => $request->user()?->is_admin ? $request->user()->only(['id','name','email']) : null,
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function overview(Request $request, AppointmentCompletionService $completion): JsonResponse

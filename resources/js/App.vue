@@ -11,6 +11,7 @@ import { appointmentDisplayState, sortAppointmentsForDisplay, timeKeyInZone, wha
 
 // URL pública: Vue no debe convertir la imagen en una importación de Vite.
 const logoUrl = '/logo.png'
+const isLogin = /^\/login\/?$/.test(window.location.pathname)
 const isAdmin = window.location.pathname.startsWith('/admin')
 const isBarber = /^\/barbero\/?$/.test(window.location.pathname)
 const isProfile = /^\/perfil\/?$/.test(window.location.pathname)
@@ -171,6 +172,7 @@ async function api(path, options = {}) {
     err.status = response.status
     err.code = data.code
     err.data = data
+    if ((isAdmin || isBarber) && response.status === 401) window.location.replace('/login')
     throw err
   }
   return data
@@ -197,7 +199,7 @@ async function loadInitialAvailability() {
   const requestId = ++previewRequest
   previewLoaded.value = false
   availabilityPreview.value = {}
-  if (isAdmin || isBarber || isProfile || !serviceId.value || !setup.value.today || !setup.value.barbers.length) return
+  if (isAdmin || isBarber || isLogin || isProfile || !serviceId.value || !setup.value.today || !setup.value.barbers.length) return
   try {
     const params = new URLSearchParams({service_id: serviceId.value, date: setup.value.today, days: previewDays.value})
     const result = await api('/api/public/availability-overview?' + params)
@@ -242,6 +244,7 @@ async function loadTimes() {
   finally { if (id === lastRequest) loadingTimes.value = false }
 }
 watch([barberId, serviceId, date], () => {
+  if (isAdmin || isBarber || isLogin || isProfile) return
   if (date.value && bookingMaxDate.value && date.value > bookingMaxDate.value) { date.value = setup.value.today; return }
   bookingId.value = crypto.randomUUID(); booked.value = null; loadTimes()
 })
@@ -319,22 +322,27 @@ function resetBooking() {
   bookingId.value = crypto.randomUUID(); loadTimes()
 }
 async function checkSession() {
-  try { const res = await api('/api/admin/session'); user.value = res.user }
-  catch(e) { fail(e) }
-  if (user.value) loadAdmin()
+  try {
+    const res = await api('/api/admin/session')
+    if (!res.user) { window.location.replace('/login'); return }
+    user.value = res.user
+    await loadAdmin()
+  } catch(e) { fail(e) }
 }
 async function login() {
+  if (busy.value) return
   busy.value = true; error.value = ''
   try {
-    const res = await api('/api/admin/login', {method:'POST', body: auth.value})
-    user.value = res.user; auth.value.password = ''; notify('Sesión iniciada'); loadAdmin()
-  } catch(e) { fail(e) } finally { busy.value = false }
+    const res = await api('/api/login', {method:'POST', body: auth.value})
+    auth.value.password = ''
+    window.location.replace(res.role === 'admin' ? '/admin' : '/barbero')
+  } catch(e) { auth.value.password = ''; fail(e); busy.value = false }
 }
 async function logout() {
   try {
-    const res = await api('/api/admin/logout', {method:'POST'})
-    if (res.csrf_token) document.querySelector('meta[name="csrf-token"]').content = res.csrf_token
-    user.value = null; activeTab.value = 'agenda'; notify('Sesión cerrada')
+    await api('/api/logout', {method:'POST'})
+    user.value = null; activeTab.value = 'agenda'
+    window.location.replace('/login')
   } catch(e) { fail(e) }
 }
 async function loadAdmin() {
@@ -666,7 +674,7 @@ let adminClock = null
 onMounted(async () => {
   window.addEventListener('beforeinstallprompt', captureInstallPrompt)
   window.addEventListener('appinstalled', clearInstallPrompt)
-  if (isBarber) return
+  if (isBarber || isLogin) return
   await initSetup()
   if (isAdmin) {
     adminClock = window.setInterval(() => {
@@ -699,8 +707,8 @@ onBeforeUnmount(() => {
           <img :src="logoUrl" alt="Logo Elegant Lion" class="brand-logo" />
           <span class="brand-title">ELEGANT LION <small>BARBERSHOP</small></span>
         </a>
-        <div class="header-actions"><a v-if="!isAdmin && !isBarber" :href="isProfile ? '/' : '/perfil'" class="header-link profile-header-link"><UserRound :size="15"/> {{isProfile ? 'Reservar' : 'Mi perfil'}}</a><button v-if="!isAdmin && !isBarber && !isProfile && (canInstallApp || isIosDevice)" class="install-button" @click="installApp"><Download :size="15"/> Instalar app</button><a :href="isAdmin || isBarber ? '/' : '/barbero'" class="header-link">
-          <template v-if="isAdmin || isBarber"><ArrowLeft :size="15" /> Reservas</template>
+        <div class="header-actions"><a v-if="!isAdmin && !isBarber && !isLogin" :href="isProfile ? '/' : '/perfil'" class="header-link profile-header-link"><UserRound :size="15"/> {{isProfile ? 'Reservar' : 'Mi perfil'}}</a><button v-if="!isAdmin && !isBarber && !isLogin && !isProfile && (canInstallApp || isIosDevice)" class="install-button" @click="installApp"><Download :size="15"/> Instalar app</button><a :href="isAdmin || isBarber || isLogin ? '/' : '/login'" class="header-link">
+          <template v-if="isAdmin || isBarber || isLogin"><ArrowLeft :size="15" /> Reservas</template>
           <template v-else><Scissors :size="15" /> Personal</template>
         </a></div>
       </div>
@@ -711,12 +719,12 @@ onBeforeUnmount(() => {
       <span>{{ error || message }}</span><button @click="error='';message=''" aria-label="Cerrar aviso"><X :size="16" /></button>
     </div>
 
-    <section v-if="!isAdmin && !isBarber && announcements.length" class="public-announcements" aria-label="Avisos de la barbería">
+    <section v-if="!isAdmin && !isBarber && !isLogin && announcements.length" class="public-announcements" aria-label="Avisos de la barbería">
       <article v-for="a in announcements" :key="a.id" class="public-announcement" :class="a.type"><component :is="a.type==='warning'?AlertCircle:a.type==='promotion'?Tag:Megaphone" :size="22"/><div><strong>{{a.title}}</strong><p>{{a.message}}</p></div></article>
     </section>
     <BarberPortal v-if="isBarber" :api="api"/>
     <ClientProfile v-else-if="isProfile" :api="api" :contact-url="restrictionContactUrl"/>
-    <main v-else-if="!isAdmin" class="booking-portal">
+    <main v-else-if="!isAdmin && !isLogin" class="booking-portal">
       <aside class="booking-story" aria-label="Resumen de tu reserva">
   <div class="story-inner">
     <div class="story-intro">
@@ -906,20 +914,21 @@ onBeforeUnmount(() => {
     </main>
 
     <main v-else class="wrap admin-page">
-      <template v-if="!user">
+      <template v-if="isLogin">
         <section class="login-panel">
           <img :src="logoUrl" alt="Elegant Lion" class="login-logo" />
           <div class="eyebrow small-eyebrow centered">ACCESO PRIVADO</div>
-          <h1>Panel de control</h1>
-          <p>Tu barbería, en un solo lugar.</p>
+          <h1>Iniciar sesión</h1>
+          <p>Accede a tu espacio de trabajo.</p>
           <form @submit.prevent="login" class="login-form">
-            <label class="form-label">Correo electrónico<input v-model="auth.email" type="email" required autocomplete="username" placeholder="admin@barberia.com" /></label>
+            <label class="form-label">Correo electrónico<input v-model="auth.email" type="email" required autocomplete="username" placeholder="correo@ejemplo.com" /></label>
             <label class="form-label">Contraseña<input v-model="auth.password" type="password" required autocomplete="current-password" placeholder="Tu contraseña" /></label>
-            <button class="btn-main" :disabled="busy" type="submit">{{busy ? 'Ingresando…' : 'Ingresar al panel'}}<ArrowRight :size="18"/></button>
+            <button class="btn-main" :disabled="busy" type="submit">{{busy ? 'Ingresando…' : 'Iniciar sesión'}}<ArrowRight :size="18"/></button>
           </form>
-          <small class="login-foot">Acceso exclusivo para personal autorizado.</small>
+          <small class="login-foot">Acceso para administradores y barberos.</small>
         </section>
       </template>
+      <section v-else-if="!user" class="login-panel" role="status"><p>Cargando tu panel…</p><a href="/login" class="header-link">Volver al acceso</a></section>
       <template v-else>
         <div class="admin-heading"><div><div class="eyebrow small-eyebrow">ELEGANT LION / BACK OFFICE</div><h1>Buen día, {{user.name.split(' ')[0]}}<span class="gold-dot">.</span></h1></div><button class="logout" @click="logout"><LogOut :size="18"/><span>Salir</span></button></div>
         <div class="admin-shell">

@@ -80,8 +80,8 @@ class BarberPortalTest extends TestCase
     {
         $barber=Barber::create(['name'=>'Luis','active'=>true]);
         $account=User::create(['name'=>'Luis','email'=>'staff@example.test','password'=>'barber-password-123','barber_id'=>$barber->id,'barber_access_enabled'=>true,'barber_access_version'=>1,'is_admin'=>false]);
-        $this->postJson('/api/barber/login',['email'=>$account->email,'password'=>'incorrect-password'])->assertUnprocessable();
-        $this->postJson('/api/barber/login',['email'=>$account->email,'password'=>'barber-password-123'])->assertOk()->assertJsonPath('profile.id',$barber->id);
+        $this->postJson('/api/login',['email'=>$account->email,'password'=>'incorrect-password'])->assertUnprocessable();
+        $this->postJson('/api/login',['email'=>$account->email,'password'=>'barber-password-123'])->assertOk()->assertJsonPath('role','barber')->assertJsonPath('redirect','/barbero');
         $this->getJson('/api/barber/session')->assertJsonPath('profile.id',$barber->id);
         $this->patchJson('/api/barber/password',['current_password'=>'barber-password-123','password'=>'new-password-123','password_confirmation'=>'new-password-123'])->assertOk();
         $this->assertSame(2,$account->fresh()->barber_access_version);

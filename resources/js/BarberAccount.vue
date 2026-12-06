@@ -27,7 +27,7 @@ async function save() {
         <label class="form-label">Correo de acceso<input v-model="email" type="email" required maxlength="191" autocomplete="off"/></label>
         <label class="form-label">{{barber.account?'Nueva contraseña (opcional)':'Contraseña inicial'}}<input v-model="password" type="password" :required="!barber.account" minlength="12" maxlength="72" autocomplete="new-password"/><small>Mínimo 12 caracteres. Si ya tiene cuenta, déjala vacía para conservarla.</small></label>
         <label class="settings-check"><input v-model="enabled" type="checkbox" :disabled="!barber.active"/> Permitir inicio de sesión</label>
-        <p class="field-hint">El barbero entra por /barbero. Guardar el acceso revoca sus sesiones anteriores. No tiene permisos administrativos.</p>
+        <p class="field-hint">El barbero inicia sesión en /login. Guardar el acceso revoca sus sesiones anteriores. No tiene permisos administrativos.</p>
         <button type="submit" class="gold-button" :disabled="busy"><Save :size="16"/> {{busy?'Guardando…':'Guardar acceso'}}</button>
       </form>
     </section>

@@ -1,9 +1,9 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
-import {CalendarDays,Clock3,UserRound,LogOut,LockKeyhole,ArrowLeft,ArrowRight,Phone,MessageCircle,RefreshCw,Pencil,Plus,X,Save} from 'lucide-vue-next'
+import {CalendarDays,Clock3,UserRound,LogOut,ArrowLeft,ArrowRight,Phone,MessageCircle,RefreshCw,Pencil,Plus,X,Save} from 'lucide-vue-next'
 const props = defineProps({api:Function})
 const profile=ref(null), loading=ref(true), busy=ref(false), error=ref(''), notice=ref('')
-const auth=ref({email:'',password:''}), password=ref({current_password:'',password:'',password_confirmation:''})
+const password=ref({current_password:'',password:'',password_confirmation:''})
 const tab=ref('agenda'), appointments=ref([]), rules=ref([]), timeOffs=ref([])
 const editingSchedule=ref(false), scheduleDraft=ref([]), scheduleLoading=ref(false), scheduleReady=ref(false)
 const hours=Array.from({length:48},(_,i)=>String(Math.floor(i/2)).padStart(2,'0')+':'+(i%2?'30':'00'))
@@ -16,8 +16,8 @@ const money=c=>'S/ '+(Number(c)/100).toFixed(2)
 const stats=computed(()=>[{label:'Citas',value:appointments.value.length},{label:'Confirmadas',value:appointments.value.filter(a=>a.status==='confirmed').length},{label:'Atendidas',value:appointments.value.filter(a=>a.status==='completed').length}])
 let sequence=0,timer
 function csrf(r) {if(r.csrf_token) document.querySelector('meta[name="csrf-token"]').content=r.csrf_token}
-function clear() {editingSchedule.value=false;scheduleDraft.value=[];scheduleReady.value=false;sequence++;profile.value=null;appointments.value=[];rules.value=[];timeOffs.value=[];password.value={current_password:'',password:'',password_confirmation:''};auth.value.password='';tab.value='agenda'}
-function failed(e) {if(e.status===401 || e.status===403)clear();error.value=e.message}
+function clear() {editingSchedule.value=false;scheduleDraft.value=[];scheduleReady.value=false;sequence++;profile.value=null;appointments.value=[];rules.value=[];timeOffs.value=[];password.value={current_password:'',password:'',password_confirmation:''};tab.value='agenda'}
+function failed(e) {if(e.status===401 || e.status===403){clear();window.location.replace('/login')}error.value=e.message}
 async function loadAgenda() {
   const id=++sequence
   try {const r=await props.api('/api/barber/agenda?date='+encodeURIComponent(date.value));if(id===sequence)appointments.value=r.appointments}
@@ -53,38 +53,27 @@ async function selectTab(value){
   cancelScheduleEdit();tab.value=value;error.value='';notice.value=''
   if(value==='agenda')await loadAgenda();if(value==='horarios')await loadSchedules()
 }
-async function login(){
-  busy.value=true;error.value=''
-  try{const r=await props.api('/api/barber/login',{method:'POST',body:auth.value});csrf(r);profile.value=r.profile;auth.value.password='';await loadAgenda()}
-  catch(e){auth.value.password='';failed(e)}finally{busy.value=false}
-}
 async function logout(){
+  if(busy.value)return
   busy.value=true
-  try{await props.api('/api/barber/logout',{method:'POST'});clear();error.value='';notice.value=''}catch(e){failed(e)}finally{busy.value=false}
+  try{await props.api('/api/logout',{method:'POST'});clear();window.location.replace('/login')}catch(e){failed(e);busy.value=false}
 }
 async function changePassword(){
   busy.value=true;error.value='';notice.value=''
   try{const r=await props.api('/api/barber/password',{method:'PATCH',body:password.value});csrf(r);password.value={current_password:'',password:'',password_confirmation:''};notice.value='Contraseña actualizada.'}catch(e){failed(e)}finally{busy.value=false}
 }
 function moveDay(delta){const d=new Date(date.value+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+delta);date.value=d.toISOString().slice(0,10);appointments.value=[];loadAgenda()}
-onMounted(async()=>{try{profile.value=(await props.api('/api/barber/session')).profile;if(profile.value)await loadAgenda()}catch(e){failed(e)}finally{loading.value=false}timer=setInterval(async()=>{if(!profile.value)return;if(tab.value==='agenda')await loadAgenda();else {try{const r=await props.api('/api/barber/session');if(!r.profile)clear();else profile.value=r.profile}catch(e){failed(e)}}},60000)})
+onMounted(async()=>{try{profile.value=(await props.api('/api/barber/session')).profile;if(profile.value)await loadAgenda();else window.location.replace('/login')}catch(e){failed(e)}finally{loading.value=false}timer=setInterval(async()=>{if(!profile.value)return;if(tab.value==='agenda')await loadAgenda();else {try{const r=await props.api('/api/barber/session');if(!r.profile){clear();window.location.replace('/login')}else profile.value=r.profile}catch(e){failed(e)}}},60000)})
 onBeforeUnmount(()=>{clearInterval(timer);sequence++})
 </script>
 <template>
   <main class="profile-portal barber-portal">
     <div class="profile-container">
-      <div class="profile-heading"><div><p class="profile-overline">ELEGANT LION · PERSONAL</p><h1>Mi espacio</h1><p>Tu agenda y tus horarios de trabajo.</p></div><a href="/admin" class="profile-secondary">Administración</a></div>
+      <div class="profile-heading"><div><p class="profile-overline">ELEGANT LION · PERSONAL</p><h1>Mi espacio</h1><p>Tu agenda y tus horarios de trabajo.</p></div><a href="/" class="profile-secondary">Reservas</a></div>
       <p v-if="error" class="profile-error" role="alert">{{error}}</p>
       <p v-if="notice" class="settings-success" role="status">{{notice}}</p>
       <div v-if="loading" class="profile-card" role="status">Cargando…</div>
-      <section v-else-if="!profile" class="profile-card profile-access">
-        <div class="profile-icon"><LockKeyhole :size="26"/></div><h2>Acceso de barberos</h2><p>Utiliza las credenciales que te asignó la administración.</p>
-        <form class="profile-form barber-login-form" @submit.prevent="login">
-          <label for="barber-email">Correo electrónico</label><input id="barber-email" type="email" v-model="auth.email" required autocomplete="username"/>
-          <label for="barber-password">Contraseña</label><input id="barber-password" type="password" v-model="auth.password" required autocomplete="current-password"/>
-          <button type="submit" class="profile-primary" :disabled="busy">{{busy?'Ingresando…':'Iniciar sesión'}} <ArrowRight :size="17"/></button>
-        </form>
-      </section>
+      <section v-else-if="!profile" class="profile-card profile-access"><p>Tu sesión no está disponible.</p><a href="/login" class="profile-primary">Iniciar sesión</a></section>
       <template v-else>
         <section class="profile-card profile-summary">
           <div class="profile-identity"><span class="profile-avatar"><img v-if="profile.photo_url" :src="profile.photo_url" alt="" @error="profile.photo_url=null"/><template v-else>{{profile.name.charAt(0).toUpperCase()}}</template></span><div class="profile-identity-copy"><p class="profile-overline">BARBERO</p><h2>{{profile.name}}</h2><p>{{profile.subtitle || 'Profesional'}}</p></div></div>
