@@ -404,39 +404,26 @@ class AdminController extends Controller
         return response()->json(['ok'=>true,'message'=>'Los cambios aplican a nuevas reservas; no cancelan citas existentes.']);
     }
 
-    public function timeOffStore(Request $request): JsonResponse
+    public function timeOffStore(Request $request, \App\Services\TimeOffEditor $editor): JsonResponse
     {
-        $data = $request->validate([
-            'barber_id' => ['required','integer','exists:barbers,id'],
-            'day' => ['required','date_format:Y-m-d'],
-            'ends_on' => ['required','date_format:Y-m-d','after_or_equal:day'],
-            'reason' => ['nullable','string','max:200'],
-        ]);
+        $data = $request->validate(['barber_id' => ['required','integer','exists:barbers,id']] + $editor::rules());
         try {
-            $off = DB::transaction(function () use ($data) {
-                Barber::whereKey($data['barber_id'])->lockForUpdate()->firstOrFail();
-                if (Appointment::where('barber_id', $data['barber_id'])
-                    ->whereBetween('starts_at', [$data['day'].' 00:00:00', $data['ends_on'].' 23:59:59'])
-                    ->where('status', 'confirmed')->exists()) {
-                    throw new BookingConflict('Hay citas confirmadas dentro del rango. Cancélalas antes de bloquearlo.');
-                }
-                return TimeOff::updateOrCreate(
-                    ['barber_id' => $data['barber_id'], 'day' => $data['day']],
-                    ['ends_on' => $data['ends_on'], 'reason' => $data['reason'] ?? null]
-                );
-            });
+            $off = DB::transaction(function () use ($data,$editor) {
+                $barber = Barber::whereKey($data['barber_id'])->lockForUpdate()->firstOrFail();
+                return $editor->storeLocked($barber,$data);
+            },3);
             return response()->json(['time_off' => $off], 201);
         } catch (BookingConflict $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }
     }
 
-    public function timeOffDestroy(TimeOff $timeOff): JsonResponse
+    public function timeOffDestroy(TimeOff $timeOff, \App\Services\TimeOffEditor $editor): JsonResponse
     {
-        DB::transaction(function () use ($timeOff) {
-            Barber::whereKey($timeOff->barber_id)->lockForUpdate()->firstOrFail();
-            $timeOff->delete();
-        });
+        DB::transaction(function () use ($timeOff,$editor) {
+            $barber = Barber::whereKey($timeOff->barber_id)->lockForUpdate()->firstOrFail();
+            $editor->removeLocked($barber,$timeOff->id);
+        },3);
         return response()->json(['ok' => true]);
     }
 }

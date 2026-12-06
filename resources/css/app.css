@@ -829,3 +829,17 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
 .photo-upload-error { flex-wrap:wrap; }
 .photo-upload-error > span { flex:1; min-width:0; }
 .photo-upload-error > button { margin-left:21px; text-decoration:underline; font-size:12px; }
+
+/* Personal date blocks */
+.barber-time-offs { display:grid; gap:12px; padding-top:20px; margin-top:6px; border-top:1px solid #e7dfd3; }
+.barber-time-off-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:14px; background:#fbf9f5; border:1px solid #ded5c8; border-radius:8px; }
+.barber-time-off-form label { display:grid; min-width:0; gap:6px; font-size:13px; font-weight:600; color:#59452e; }
+.barber-time-off-form input { width:100%; min-width:0; min-height:44px; padding:8px 10px; border:1px solid #d2c9bc; border-radius:7px; background:#fff; color:#26231f; font:inherit; font-weight:400; }
+.barber-off-full { grid-column:1/-1; }
+.barber-time-off-form p { font-size:12px; }
+.barber-off-item { display:flex; align-items:center; gap:10px; padding:12px; border:1px solid #e7dfd3; border-radius:8px; background:#fbf9f5; }
+.barber-off-icon { flex:none; color:#93744b; }
+.barber-off-item > div { flex:1; min-width:0; display:grid; gap:4px; font-size:13px; overflow-wrap:anywhere; }
+.barber-off-item small { color:#746c61; font-size:12px; }
+.barber-off-remove { flex:none; width:44px; padding:0; color:#923b33; }
+@media(max-width:420px) { .barber-time-off-form { padding:10px; grid-template-columns:minmax(0,1fr); } }

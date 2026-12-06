@@ -86,14 +86,47 @@ class BarberPortalController
 
         DB::transaction(function () use ($account,$data,$editor,$request) {
             // Igual orden de bloqueo que la administración y el motor de reservas.
-            $barber = Barber::whereKey($account->barber_id)->lockForUpdate()->first();
-            $fresh = \App\Models\User::whereKey($account->id)->lockForUpdate()->first();
-            abort_unless($barber && $barber->active && $fresh && ! $fresh->is_admin
-                && $fresh->barber_access_enabled && (int)$fresh->barber_id === (int)$barber->id
-                && $fresh->barber_access_version === $request->session()->get('barber_access_version'),401);
+            $barber = $this->lockOwnBarber($request,$account);
             $editor->replaceLocked($barber,$data['rules']);
         },3);
         return $this->respond(['ok'=>true,'message'=>'Horario actualizado. Las citas existentes se conservan.']);
+    }
+
+    private function lockOwnBarber(Request $request, \App\Models\User $account): Barber
+    {
+        $barber = Barber::whereKey($account->barber_id)->lockForUpdate()->first();
+        $fresh = \App\Models\User::whereKey($account->id)->lockForUpdate()->first();
+        abort_unless($barber && $barber->active && $fresh && ! $fresh->is_admin
+            && $fresh->barber_access_enabled && (int)$fresh->barber_id === (int)$barber->id
+            && $fresh->barber_access_version === $request->session()->get('barber_access_version'),401);
+        return $barber;
+    }
+
+    public function timeOffStore(Request $request, \App\Services\TimeOffEditor $editor): JsonResponse
+    {
+        $account = $this->account($request);
+        if (! $account) return $this->respond(['message'=>'Inicia sesión como barbero.'],401);
+        $rules = $editor::rules();
+        $rules['day'][] = 'after_or_equal:'.now(config('app.timezone'))->toDateString();
+        $data = $request->validate(['barber_id'=>['prohibited']] + $rules);
+        try {
+            $off = DB::transaction(function () use ($request,$account,$data,$editor) {
+                return $editor->storeLocked($this->lockOwnBarber($request,$account),$data);
+            },3);
+            return $this->respond(['time_off'=>$off,'message'=>'Fechas bloqueadas para nuevas reservas.'],201);
+        } catch (\App\Services\BookingConflict $e) {
+            return $this->respond(['message'=>$e->getMessage()],409);
+        }
+    }
+
+    public function timeOffDestroy(Request $request, int $id, \App\Services\TimeOffEditor $editor): JsonResponse
+    {
+        $account = $this->account($request);
+        if (! $account) return $this->respond(['message'=>'Inicia sesión como barbero.'],401);
+        DB::transaction(function () use ($request,$account,$id,$editor) {
+            $editor->removeLocked($this->lockOwnBarber($request,$account),$id);
+        },3);
+        return $this->respond(['ok'=>true,'message'=>'Bloqueo retirado.']);
     }
 
     public function password(Request $request): JsonResponse

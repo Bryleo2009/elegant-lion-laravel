@@ -40,6 +40,8 @@ Route::prefix('api')->group(function () {
         Route::get('/agenda', [BarberPortalController::class, 'agenda'])->middleware('throttle:60,1');
         Route::get('/schedules', [BarberPortalController::class, 'schedules'])->middleware('throttle:60,1');
         Route::put('/schedules', [BarberPortalController::class, 'updateSchedules'])->middleware('throttle:10,1')->block(10,10);
+        Route::post('/time-offs', [BarberPortalController::class, 'timeOffStore'])->middleware('throttle:10,1')->block(10,10);
+        Route::delete('/time-offs/{id}', [BarberPortalController::class, 'timeOffDestroy'])->whereNumber('id')->middleware('throttle:10,1')->block(10,10);
         Route::patch('/password', [BarberPortalController::class, 'password'])->middleware('throttle:login')->block(10,10);
     });
 

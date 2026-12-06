@@ -1,6 +1,6 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
-import {CalendarDays,Clock3,UserRound,LogOut,ArrowLeft,ArrowRight,Phone,MessageCircle,RefreshCw,Pencil,Plus,X,Save} from 'lucide-vue-next'
+import {CalendarDays,Clock3,UserRound,LogOut,ArrowLeft,ArrowRight,Phone,MessageCircle,RefreshCw,Pencil,Plus,X,Save,CalendarOff,Trash2} from 'lucide-vue-next'
 const props = defineProps({api:Function})
 const profile=ref(null), loading=ref(true), busy=ref(false), error=ref(''), notice=ref('')
 const password=ref({current_password:'',password:'',password_confirmation:''})
@@ -9,6 +9,10 @@ const editingSchedule=ref(false), scheduleDraft=ref([]), scheduleLoading=ref(fal
 const hours=Array.from({length:48},(_,i)=>String(Math.floor(i/2)).padStart(2,'0')+':'+(i%2?'30':'00'))
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const date=ref(today())
+const showTimeOff=ref(false), offDraft=ref({day:today(),ends_on:today(),reason:''}), offError=ref('')
+const dateOnly=value=>String(value||'').slice(0,10)
+const dateLabel=value=>new Date(dateOnly(value)+'T12:00:00Z').toLocaleDateString('es-PE',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+const validOff=computed(()=>!!offDraft.value.day && offDraft.value.day>=today() && !!offDraft.value.ends_on && offDraft.value.ends_on>=offDraft.value.day)
 const week=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']
 const weekdays=[1,2,3,4,5,6,0]
 const labels={confirmed:'Confirmada',completed:'Atendida',cancelled:'Cancelada',no_show:'No asistió'}
@@ -16,7 +20,7 @@ const money=c=>'S/ '+(Number(c)/100).toFixed(2)
 const stats=computed(()=>[{label:'Citas',value:appointments.value.length},{label:'Confirmadas',value:appointments.value.filter(a=>a.status==='confirmed').length},{label:'Atendidas',value:appointments.value.filter(a=>a.status==='completed').length}])
 let sequence=0,timer
 function csrf(r) {if(r.csrf_token) document.querySelector('meta[name="csrf-token"]').content=r.csrf_token}
-function clear() {editingSchedule.value=false;scheduleDraft.value=[];scheduleReady.value=false;sequence++;profile.value=null;appointments.value=[];rules.value=[];timeOffs.value=[];password.value={current_password:'',password:'',password_confirmation:''};tab.value='agenda'}
+function clear() {showTimeOff.value=false;offError.value='';editingSchedule.value=false;scheduleDraft.value=[];scheduleReady.value=false;sequence++;profile.value=null;appointments.value=[];rules.value=[];timeOffs.value=[];password.value={current_password:'',password:'',password_confirmation:''};tab.value='agenda'}
 function failed(e) {if(e.status===401 || e.status===403){clear();window.location.replace('/login')}error.value=e.message}
 async function loadAgenda() {
   const id=++sequence
@@ -47,10 +51,34 @@ async function saveSchedule(){
     if(profile.value)notice.value=r.message
   }catch(e){failed(e)}finally{busy.value=false}
 }
+function openTimeOff(){
+  offDraft.value={day:today(),ends_on:today(),reason:''};offError.value='';showTimeOff.value=true
+}
+function closeTimeOff(){showTimeOff.value=false;offError.value=''}
+async function saveTimeOff(){
+  if(busy.value||!validOff.value)return
+  busy.value=true;offError.value='';notice.value=''
+  try {
+    const r=await props.api('/api/barber/time-offs',{method:'POST',body:offDraft.value})
+    closeTimeOff();await loadSchedules()
+    if(profile.value)notice.value=r.message
+  } catch(e) {
+    if(e.status===401||e.status===403)failed(e);else offError.value=e.message
+  } finally{busy.value=false}
+}
+async function removeTimeOff(item){
+  if(busy.value||!window.confirm('¿Retirar este bloqueo y permitir nuevas reservas según tu horario habitual?'))return
+  busy.value=true;offError.value='';notice.value=''
+  try {
+    const r=await props.api('/api/barber/time-offs/'+item.id,{method:'DELETE'})
+    await loadSchedules();if(profile.value)notice.value=r.message
+  }catch(e){if(e.status===401||e.status===403)failed(e);else offError.value=e.message}
+  finally{busy.value=false}
+}
 async function selectTab(value){
   if(busy.value||value===tab.value)return
   if(editingSchedule.value && !window.confirm('¿Salir sin guardar los cambios de horario?'))return
-  cancelScheduleEdit();tab.value=value;error.value='';notice.value=''
+  cancelScheduleEdit();closeTimeOff();tab.value=value;error.value='';notice.value=''
   if(value==='agenda')await loadAgenda();if(value==='horarios')await loadSchedules()
 }
 async function logout(){
@@ -112,7 +140,24 @@ onBeforeUnmount(()=>{clearInterval(timer);sequence++})
             </form>
             <div v-else v-for="day in weekdays" :key="day" class="barber-week-row"><strong>{{week[day]}}</strong><div><template v-if="rules.find(r=>r.weekday===day)?.blocks.length"><span v-for="b in rules.find(r=>r.weekday===day).blocks" :key="b.opens_at">{{b.opens_at}} – {{b.closes_at}}</span></template><small v-else>Sin atención</small></div></div>
           </template>
-          <h2>Ausencias programadas</h2><p v-if="!timeOffs.length">No tienes ausencias próximas.</p><div v-for="t in timeOffs" :key="t.id" class="barber-week-row"><strong>{{String(t.day).slice(0,10)}}<template v-if="t.ends_on && t.ends_on!==t.day"> al {{String(t.ends_on).slice(0,10)}}</template></strong><small>{{t.reason||'Ausencia'}}</small></div>
+          <section class="barber-time-offs" v-if="scheduleReady && !editingSchedule">
+            <div class="barber-schedule-heading"><h2><CalendarOff :size="22"/> Días bloqueados</h2><button v-if="!showTimeOff" class="profile-secondary" type="button" :disabled="busy" @click="openTimeOff"><Plus :size="16"/> Bloquear fechas</button></div>
+            <p>Bloquea días completos por descanso, vacaciones o motivos personales.</p>
+            <p v-if="offError" class="profile-error" role="alert">{{offError}}</p>
+            <form v-if="showTimeOff" class="barber-time-off-form" @submit.prevent="saveTimeOff">
+              <label>Desde<input v-model="offDraft.day" type="date" :min="today()" required @change="offDraft.ends_on<offDraft.day && (offDraft.ends_on=offDraft.day)"/></label>
+              <label>Hasta<input v-model="offDraft.ends_on" type="date" :min="offDraft.day || today()" required/></label>
+              <label class="barber-off-full">Motivo (opcional)<input v-model="offDraft.reason" maxlength="200" placeholder="Descanso, viaje…"/></label>
+              <p class="barber-off-full">Para bloquear un solo día, selecciona la misma fecha. No se cancelarán citas confirmadas.</p>
+              <div class="barber-schedule-buttons barber-off-full"><button type="submit" class="profile-primary" :disabled="busy||!validOff"><CalendarOff :size="16"/> {{busy?'Guardando…':'Bloquear'}}</button><button type="button" class="profile-secondary" :disabled="busy" @click="closeTimeOff">Cancelar</button></div>
+            </form>
+            <p v-if="!timeOffs.length" class="profile-empty">No tienes fechas bloqueadas próximas.</p>
+            <article v-for="t in timeOffs" :key="t.id" class="barber-off-item">
+              <CalendarOff :size="20" class="barber-off-icon"/>
+              <div><strong>{{dateLabel(t.day)}}<template v-if="t.ends_on && dateOnly(t.ends_on)!==dateOnly(t.day)"> al {{dateLabel(t.ends_on)}}</template></strong><small>{{t.reason||'Sin atención'}}</small></div>
+              <button class="profile-secondary barber-off-remove" type="button" :disabled="busy" @click="removeTimeOff(t)" aria-label="Retirar bloqueo" title="Retirar bloqueo"><Trash2 :size="16"/></button>
+            </article>
+          </section>
         </section>
         <section v-else class="profile-card profile-list">
           <h2><UserRound :size="22"/> Mi perfil</h2><p>{{profile.email}}</p>

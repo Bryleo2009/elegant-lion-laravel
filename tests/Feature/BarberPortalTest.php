@@ -76,6 +76,42 @@ class BarberPortalTest extends TestCase
         $this->actingAs($account->fresh(),'barber')->putJson('/api/barber/schedules',['rules'=>$rules])->assertUnauthorized();
     }
 
+    public function test_barber_can_block_and_release_own_dates_only(): void
+    {
+        $barber=Barber::create(['name'=>'Luis','active'=>true,'booking_days_ahead'=>10]);
+        $other=Barber::create(['name'=>'Otro','active'=>true]);
+        $account=User::create(['name'=>'Luis','email'=>'timeoff@example.test','password'=>'barber-password-123',
+            'barber_id'=>$barber->id,'barber_access_enabled'=>true,'barber_access_version'=>1,'is_admin'=>false]);
+        $start=now()->addDays(2)->toDateString();
+        $end=now()->addDays(3)->toDateString();
+        $data=['day'=>$start,'ends_on'=>$end,'reason'=>'Descanso'];
+        $foreign=\App\Models\TimeOff::create(['barber_id'=>$other->id]+$data);
+        $this->postJson('/api/barber/time-offs',$data)->assertUnauthorized();
+        $this->actingAs($account,'barber')->withSession(['barber_access_version'=>1]);
+        $this->postJson('/api/barber/time-offs',$data+['barber_id'=>$other->id])->assertUnprocessable();
+        $this->postJson('/api/barber/time-offs',['day'=>$end,'ends_on'=>$start])->assertUnprocessable();
+        $id=$this->postJson('/api/barber/time-offs',$data)->assertCreated()->json('time_off.id');
+        $this->getJson('/api/barber/schedules')->assertJsonCount(1,'time_offs')->assertJsonPath('time_offs.0.id',$id);
+        $this->deleteJson('/api/barber/time-offs/'.$foreign->id)->assertNotFound();
+        $this->assertDatabaseHas('time_offs',['id'=>$foreign->id]);
+        $service=Service::create(['name'=>'Corte','duration_minutes'=>30,'price_cents'=>3000,'active'=>true]);
+        foreach ([now()->addDays(2),now()->addDays(3)] as $d) {
+            WorkSchedule::create(['barber_id'=>$barber->id,'weekday'=>$d->dayOfWeek,'opens_at'=>'09:00','closes_at'=>'18:00','enabled'=>true]);
+            $this->getJson('/api/public/availability?'.http_build_query(['barber_id'=>$barber->id,'service_id'=>$service->id,'date'=>$d->toDateString()]))
+                ->assertOk()->assertJsonCount(0,'slots');
+        }
+        $this->deleteJson('/api/barber/time-offs/'.$id)->assertOk();
+        $this->assertDatabaseMissing('time_offs',['id'=>$id]);
+        $client=Client::create(['name'=>'Cliente','phone'=>'987654321','active'=>true]);
+        $appointment=Appointment::create(['barber_id'=>$barber->id,'client_id'=>$client->id,'service_id'=>$service->id,
+            'idempotency_key'=>(string)Str::uuid(),'request_hash'=>hash('sha256','time-off-test'),
+            'starts_at'=>now()->addDays(2)->setTime(10,0),'ends_at'=>now()->addDays(2)->setTime(10,30),'status'=>'confirmed','source'=>'web']);
+        $this->postJson('/api/barber/time-offs',['day'=>$start,'ends_on'=>$start])->assertStatus(409);
+        $this->assertDatabaseHas('appointments',['id'=>$appointment->id,'status'=>'confirmed']);
+        $this->postJson('/api/barber/time-offs',['day'=>$end,'ends_on'=>$end])->assertCreated();
+        $this->assertDatabaseHas('time_offs',['barber_id'=>$barber->id,'day'=>$end,'ends_on'=>$end]);
+    }
+
     public function test_barber_login_and_password_reset_invalidate_old_sessions(): void
     {
         $barber=Barber::create(['name'=>'Luis','active'=>true]);
