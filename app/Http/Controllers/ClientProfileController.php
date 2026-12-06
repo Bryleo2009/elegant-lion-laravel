@@ -175,11 +175,29 @@ class ClientProfileController extends Controller
             ->where(fn ($q) => $q->where('status', '!=', 'confirmed')->orWhere('ends_at', '<=', now()))
             ->orderByDesc('starts_at')->orderByDesc('id')->paginate(10);
         return $this->response([
+            'name' => $client->name,
             'booking_restricted' => (bool) $client->booking_restricted,
             'upcoming' => $upcoming,
             'history' => $history->getCollection()->map($map)->values(),
             'page' => $history->currentPage(), 'last_page' => $history->lastPage(),
         ]);
+    }
+
+    public function updateName(Request $request): JsonResponse
+    {
+        $client = $this->client($request);
+        if (! $client) return $this->response(['message' => 'Verifica tu identidad para acceder al perfil.'], 401);
+
+        $name = $request->input('name');
+        if (is_string($name)) $request->merge(['name' => trim(preg_replace('/\s+/u', ' ', $name) ?? $name)]);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:3', 'max:120', 'regex:/^[\p{L}\p{M}][\p{L}\p{M} .\'’-]*$/u'],
+        ], ['name.regex' => 'Ingresa un nombre válido, sin números ni caracteres especiales.']);
+
+        // La identidad se obtiene exclusivamente de la sesión de perfil, no del cuerpo.
+        $client->update(['name' => $data['name']]);
+
+        return $this->response(['name' => $client->name]);
     }
 
     public function logout(Request $request): JsonResponse

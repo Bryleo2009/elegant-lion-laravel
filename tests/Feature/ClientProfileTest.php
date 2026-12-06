@@ -64,10 +64,29 @@ class ClientProfileTest extends TestCase
             ->getJson('/api/profile?client_id='.$other->id.'&phone='.$other->phone)
             ->assertOk()->assertJsonPath('booking_restricted', true)->assertJsonCount(1, 'history')
             ->assertJsonPath('history.0.id', $client->appointments()->first()->id)
-            ->assertJsonMissingPath('name')->assertJsonMissingPath('phone')->assertJsonMissingPath('history.0.notes');
+            ->assertJsonPath('name', $client->name)->assertJsonMissingPath('phone')->assertJsonMissingPath('history.0.notes');
         $this->postJson('/api/profile/logout')->assertOk();
         $this->assertDatabaseCount('client_profile_sessions', 0);
         $this->getJson('/api/profile')->assertUnauthorized();
+    }
+
+    public function test_only_authenticated_client_can_change_own_name(): void
+    {
+        $client = $this->client();
+        $other = $this->client('987654322');
+        $this->patchJson('/api/profile/name', ['name' => 'Nuevo Nombre'])->assertUnauthorized();
+        $token = bin2hex(random_bytes(32));
+        DB::table('client_profile_sessions')->insert([
+            'token_hash' => hash('sha256', $token), 'client_id' => $client->id, 'expires_at' => now()->addHour(),
+        ]);
+        $this->withCookie('elegant_lion_profile', $token)
+            ->patchJson('/api/profile/name', ['name' => '  María   Pérez  ', 'client_id' => $other->id, 'phone' => $other->phone, 'booking_restricted' => true])
+            ->assertOk()->assertJsonPath('name', 'María Pérez');
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'name' => 'María Pérez', 'phone' => $client->phone, 'booking_restricted' => false]);
+        $this->assertDatabaseHas('clients', ['id' => $other->id, 'name' => 'Cliente Prueba']);
+        $this->getJson('/api/profile')->assertOk()->assertJsonPath('name', 'María Pérez');
+        $this->patchJson('/api/profile/name', ['name' => '123'])->assertUnprocessable();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'name' => 'María Pérez']);
     }
 
     public function test_challenge_is_single_use_and_limit_survives_new_session(): void

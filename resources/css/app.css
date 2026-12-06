@@ -672,3 +672,26 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
 .profile-empty { padding:14px 0; font-size:14px; }
 .profile-pagination { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; flex-wrap:wrap; }
 @media(max-width:600px) { .header-actions .profile-header-link { padding:8px 10px; font-size:12px; white-space:nowrap; } .profile-portal .profile-heading { align-items:flex-start; } .profile-card { padding:18px; } }
+
+/* Perfil: identidad del cliente y prioridad visual de las fechas. */
+.profile-identity { display:flex; align-items:center; gap:16px; min-width:0; flex:1 1 260px; }
+.profile-avatar { width:58px; height:58px; flex:0 0 58px; display:grid; place-items:center; border-radius:50%; background:#e8ddce; color:#745532; font:600 30px/1 var(--serif); }
+.profile-identity-copy { min-width:0; }
+.profile-identity-copy h2 { font-size:clamp(26px,4vw,34px); overflow-wrap:anywhere; margin-top:4px; }
+.profile-account-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.profile-name-form { flex:1 0 100%; display:grid; gap:10px; padding:16px; border:1px solid #e7dfd3; border-radius:9px; background:#fbf9f5; }
+.profile-name-form label { font-size:13px; font-weight:700; }
+.profile-name-form input { width:100%; min-height:46px; padding:10px 13px; border:1px solid #d2c9bc; border-radius:8px; background:#fff; color:var(--ink); }
+.profile-name-form p { font-size:12px; }
+.profile-name-notice { flex:1 0 100%; display:flex; align-items:center; gap:8px; color:#356844!important; font-size:13px; }
+.profile-appointment { align-items:flex-start; padding:16px 18px; }
+.profile-appointment-main { flex:1 1 200px; min-width:0; display:grid; gap:5px; }
+.profile-appointment-date { display:flex; align-items:center; gap:9px; color:#745532; }
+.profile-appointment-date svg { flex:none; }
+.profile-appointment-date strong { font-size:clamp(17px,2.5vw,20px); line-height:1.35; font-weight:700; }
+.profile-appointment-time { display:flex; align-items:center; gap:7px; color:#745532; font-size:14px; font-weight:600; padding-left:28px; }
+.profile-appointment-description { padding-left:28px; padding-top:8px; margin-top:3px; border-top:1px solid #e7dfd3; }
+.profile-appointment-description strong { font-size:14px; font-weight:600; }
+.profile-appointment-description p { margin-top:2px; font-size:13px; }
+.profile-appointment .profile-pill { flex:none; margin-top:2px; }
+@media(max-width:520px) { .profile-identity { gap:12px; } .profile-avatar { flex-basis:46px; width:46px; height:46px; font-size:25px; } .profile-summary > .profile-account-actions { width:100%; } .profile-account-actions button { flex:1 1 auto; } .profile-appointment { padding:14px; } .profile-appointment-main { flex-basis:100%; } .profile-appointment .profile-pill { margin-left:28px; } }

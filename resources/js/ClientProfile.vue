@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { UserRound, ShieldCheck, CalendarDays, Clock3, ArrowRight, ArrowLeft, LogOut, MessageCircle, Ban, CheckCircle2 } from 'lucide-vue-next'
+import { UserRound, ShieldCheck, CalendarDays, Clock3, ArrowRight, ArrowLeft, LogOut, MessageCircle, Ban, CheckCircle2, Pencil, Save, X } from 'lucide-vue-next'
 
 const props = defineProps({ api: {type: Function, required: true}, contactUrl: {type: String, default: ''} })
 const phone = ref('')
@@ -10,10 +10,39 @@ const profile = ref(null)
 const busy = ref(false)
 const loading = ref(true)
 const error = ref('')
+const editingName = ref(false)
+const nameDraft = ref('')
+const nameNotice = ref('')
+const normalizedName = computed(() => nameDraft.value.trim().replace(/\s+/g, ' '))
+const validName = computed(() => normalizedName.value.length >= 3 && normalizedName.value.length <= 120 && normalizedName.value !== profile.value?.name)
 const validPhone = computed(() => /^9\d{8}$/.test(phone.value))
 const statusLabel = s => ({ confirmed:'Confirmada', completed:'Atendida', cancelled:'Cancelada', no_show:'No asistió' }[s] || s)
 const formatDate = d => new Date(d+'T12:00:00Z').toLocaleDateString('es-PE', {day:'numeric', month:'long', year:'numeric', timeZone:'UTC'})
 const helpUrl = computed(() => props.contactUrl ? props.contactUrl.split('?')[0]+'?text='+encodeURIComponent('Hola, necesito ayuda para acceder a mi perfil de Elegant Lion.') : '')
+
+function beginEditName() {
+  nameDraft.value = profile.value?.name || ''
+  editingName.value = true
+  nameNotice.value = ''
+  error.value = ''
+}
+function cancelEditName() {
+  editingName.value = false
+  nameDraft.value = ''
+}
+async function saveName() {
+  if (!validName.value || busy.value) return
+  busy.value = true; error.value = ''; nameNotice.value = ''
+  try {
+    const result = await props.api('/api/profile/name', {method:'PATCH', body:{name:normalizedName.value}})
+    profile.value.name = result.name
+    cancelEditName()
+    nameNotice.value = 'Nombre actualizado correctamente.'
+  } catch(e) {
+    if (e.status === 401) { profile.value = null; cancelEditName() }
+    showError(e)
+  } finally { busy.value = false }
+}
 
 function setChallenge(value) { challenge.value = value; selected.value = '' }
 function showError(e) { error.value = e.message || 'No pudimos completar la solicitud. Inténtalo nuevamente.' }
@@ -54,7 +83,7 @@ async function logout() {
   busy.value = true; error.value = ''
   try {
     await props.api('/api/profile/logout', {method:'POST'})
-    profile.value = null; phone.value = ''; setChallenge(null)
+    profile.value = null; phone.value = ''; setChallenge(null); cancelEditName(); nameNotice.value = ''
   } catch(e) { showError(e) } finally { busy.value = false }
 }
 onMounted(async () => {
@@ -108,15 +137,39 @@ onMounted(async () => {
       </section>
       <template v-else>
         <div class="profile-card profile-summary">
-          <div><p class="profile-overline">ACCESO VERIFICADO</p><h2>Tu historial de reservas</h2><p class="profile-status" :class="{restricted:profile.booking_restricted}"><component :is="profile.booking_restricted ? Ban : CheckCircle2" :size="16"/>{{profile.booking_restricted?'Reservas mediante coordinación':'Reservas online habilitadas'}}</p></div>
-          <button class="profile-secondary" @click="logout" :disabled="busy"><LogOut :size="16"/> Cerrar sesión</button>
+          <div class="profile-identity">
+            <div class="profile-avatar" aria-hidden="true">{{profile.name?.trim().charAt(0).toUpperCase() || 'E'}}</div>
+            <div class="profile-identity-copy">
+              <p class="profile-overline">ACCESO VERIFICADO</p>
+              <h2>{{profile.name}}</h2>
+              <p class="profile-status" :class="{restricted:profile.booking_restricted}"><component :is="profile.booking_restricted ? Ban : CheckCircle2" :size="16"/>{{profile.booking_restricted?'Reservas mediante coordinación':'Reservas online habilitadas'}}</p>
+            </div>
+          </div>
+          <div class="profile-account-actions">
+            <button v-if="!editingName" type="button" class="profile-secondary" @click="beginEditName" :disabled="busy"><Pencil :size="15"/> Editar nombre</button>
+            <button type="button" class="profile-secondary" @click="logout" :disabled="busy"><LogOut :size="16"/> Cerrar sesión</button>
+          </div>
+          <form v-if="editingName" class="profile-name-form" @submit.prevent="saveName">
+            <label for="profile-name">Nombre registrado</label>
+            <input id="profile-name" v-model="nameDraft" type="text" autocomplete="name" minlength="3" maxlength="120" required :disabled="busy"/>
+            <p>Actualiza tu nombre y apellido. Tu número de celular no cambia.</p>
+            <div class="profile-account-actions">
+              <button type="submit" class="profile-primary" :disabled="busy || !validName"><Save :size="16"/> {{busy?'Guardando…':'Guardar cambios'}}</button>
+              <button type="button" class="profile-secondary" @click="cancelEditName" :disabled="busy"><X :size="16"/> Cancelar</button>
+            </div>
+          </form>
+          <p v-if="nameNotice" class="profile-name-notice" role="status"><CheckCircle2 :size="16"/> {{nameNotice}}</p>
           <p v-if="profile.booking_restricted" class="profile-restriction">Coordina tus próximas citas directamente con la barbería. <a v-if="contactUrl" :href="contactUrl" target="_blank" rel="noopener noreferrer">Contactar por WhatsApp</a></p>
         </div>
         <section class="profile-card profile-list">
           <h2><CalendarDays :size="22"/> Próximas citas</h2>
           <p v-if="!profile.upcoming.length" class="profile-empty">No tienes citas próximas.</p>
           <article v-for="a in profile.upcoming" :key="a.id" class="profile-appointment">
-            <div><strong>{{a.service}}</strong><p>{{a.barber}} · {{formatDate(a.date)}} · {{a.time}}</p></div>
+            <div class="profile-appointment-main">
+              <div class="profile-appointment-date"><CalendarDays :size="19"/><strong>{{formatDate(a.date)}}</strong></div>
+              <div class="profile-appointment-time"><Clock3 :size="15"/><time :datetime="a.date+'T'+a.time">{{a.time}}</time></div>
+              <div class="profile-appointment-description"><strong>{{a.service}}</strong><p>{{a.barber}}</p></div>
+            </div>
             <span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span>
           </article>
         </section>
@@ -124,7 +177,11 @@ onMounted(async () => {
           <h2><Clock3 :size="22"/> Historial de reservas</h2>
           <p v-if="!profile.history.length" class="profile-empty">Todavía no hay citas en tu historial.</p>
           <article v-for="a in profile.history" :key="a.id" class="profile-appointment">
-            <div><strong>{{a.service}}</strong><p>{{a.barber}} · {{formatDate(a.date)}} · {{a.time}}</p></div>
+            <div class="profile-appointment-main">
+              <div class="profile-appointment-date"><CalendarDays :size="19"/><strong>{{formatDate(a.date)}}</strong></div>
+              <div class="profile-appointment-time"><Clock3 :size="15"/><time :datetime="a.date+'T'+a.time">{{a.time}}</time></div>
+              <div class="profile-appointment-description"><strong>{{a.service}}</strong><p>{{a.barber}}</p></div>
+            </div>
             <span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span>
           </article>
           <div v-if="profile.last_page>1" class="profile-pagination">

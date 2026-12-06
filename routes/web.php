@@ -19,6 +19,7 @@ Route::prefix('api')->group(function () {
 
     Route::prefix('profile')->middleware('throttle:20,1')->group(function () {
         Route::get('/', [ClientProfileController::class, 'show']);
+        Route::patch('/name', [ClientProfileController::class, 'updateName'])->middleware('throttle:5,1')->block(10, 10);
         Route::post('/challenge', [ClientProfileController::class, 'challenge'])->block(10, 10);
         Route::get('/challenge', [ClientProfileController::class, 'pending'])->block(10, 10);
         Route::post('/verify', [ClientProfileController::class, 'verify'])->block(10, 10);
