@@ -15,6 +15,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias(['admin' => EnsureAdmin::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->render(function (\Illuminate\Http\Exceptions\PostTooLargeException $exception, \Illuminate\Http\Request $request) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'La solicitud supera el tamaño permitido por el servidor. Reduce el tamaño del archivo e inténtalo nuevamente.'], 413);
+            }
+        });
         // Las respuestas JSON se negocian con Accept: application/json.
     })
     ->create();

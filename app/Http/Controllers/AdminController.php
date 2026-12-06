@@ -221,6 +221,31 @@ class AdminController extends Controller
         ])->orderBy('sort_order')->orderBy('name')->get()]);
     }
 
+    private function barberPhotoMessages(): array
+    {
+        return [
+            'photo.uploaded' => 'No se pudo recibir la fotografía. Verifica el límite de carga del servidor o intenta con una imagen más pequeña.',
+            'photo.image' => 'Selecciona una fotografía válida.',
+            'photo.mimes' => 'La fotografía debe ser JPG, PNG o WEBP.',
+            'photo.max' => 'La fotografía no debe superar los 3 MB.',
+            'photo.dimensions' => 'La fotografía no debe superar los 4096 × 4096 píxeles.',
+        ];
+    }
+
+    private function validatePhotoTransport(Request $request): void
+    {
+        $photo = $request->file('photo');
+        if (! $photo instanceof \Symfony\Component\HttpFoundation\File\UploadedFile || $photo->isValid()) return;
+
+        $message = match ($photo->getError()) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'La fotografía supera el límite de carga del servidor. Intenta con una imagen más pequeña o contacta con soporte.',
+            UPLOAD_ERR_PARTIAL => 'La fotografía se recibió incompleta. Vuelve a intentar la carga.',
+            UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE, UPLOAD_ERR_EXTENSION => 'El servidor no pudo recibir la fotografía. Contacta con soporte.',
+            default => $this->barberPhotoMessages()['photo.uploaded'],
+        };
+        throw \Illuminate\Validation\ValidationException::withMessages(['photo' => $message]);
+    }
+
     private function storeBarberPhoto(Request $request): ?string
     {
         if (! $request->hasFile('photo')) return null;
@@ -231,12 +256,13 @@ class AdminController extends Controller
 
     public function barberStore(Request $request): JsonResponse
     {
+        $this->validatePhotoTransport($request);
         $data = $request->validate([
             'name' => ['required','string','min:2','max:100'],
             'subtitle' => ['nullable','string','max:120'],
             'booking_days_ahead' => ['sometimes','integer','between:1,90'],
             'photo' => ['nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
-        ]);
+        ], $this->barberPhotoMessages());
         unset($data['photo']);
         $photo = $this->storeBarberPhoto($request);
         if ($photo) $data['photo_path'] = $photo;
@@ -258,6 +284,7 @@ class AdminController extends Controller
 
     public function barberUpdate(Request $request, Barber $barber): JsonResponse
     {
+        $this->validatePhotoTransport($request);
         $data = $request->validate([
             'name' => ['sometimes','required','string','min:2','max:100'],
             'subtitle' => ['nullable','string','max:120'],
@@ -265,7 +292,7 @@ class AdminController extends Controller
             'booking_days_ahead' => ['sometimes','required','integer','between:1,90'],
             'photo' => ['nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
             'remove_photo' => ['sometimes','boolean'],
-        ]);
+        ], $this->barberPhotoMessages());
         unset($data['photo'], $data['remove_photo']);
         $photo = $this->storeBarberPhoto($request);
         if ($photo) $data['photo_path'] = $photo;

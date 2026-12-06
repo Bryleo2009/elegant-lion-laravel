@@ -160,7 +160,7 @@ async function api(path, options = {}) {
   try { data = await response.json() } catch (_) {}
   if (!response.ok) {
     const violations = data.errors ? Object.values(data.errors).flat().join(' ') : null
-    const err = new Error(violations || data.message || `Error HTTP ${response.status}`)
+    const err = new Error(response.status === 413 ? 'El archivo supera el límite de carga del servidor. Intenta con una imagen más pequeña.' : violations || data.message || `Error HTTP ${response.status}`)
     err.status = response.status
     err.code = data.code
     err.data = data
@@ -501,7 +501,10 @@ async function saveBarber() {
     const id = editingBarber.value?.id
     await api(id ? '/api/admin/barbers/'+id : '/api/admin/barbers', {method:'POST',body:payload})
     resetBarberForm(); notify(id ? 'Barbero actualizado' : 'Barbero agregado'); await loadAdmin()
-  } catch(e) { fail(e) } finally { busy.value = false }
+  } catch(e) {
+    if (e.status === 413 || e.data?.errors?.photo) barberPhotoError.value = e.message
+    else fail(e)
+  } finally { busy.value = false }
 }
 function editBarber(b) {
   resetBarberPhotoSelection()

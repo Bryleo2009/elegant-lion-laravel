@@ -523,6 +523,18 @@ class BookingTest extends TestCase
         $this->travelBack();
     }
 
+    public function test_failed_barber_photo_upload_returns_friendly_validation_error(): void
+    {
+        $admin = User::create(['name' => 'Owner', 'email' => 'upload-error@example.test',
+            'password' => 'a-long-password-for-tests', 'is_admin' => true]);
+        $file = new \Illuminate\Http\UploadedFile('', 'barber.png', 'image/png', UPLOAD_ERR_INI_SIZE, true);
+        $this->actingAs($admin)->post('/api/admin/barbers', [
+            'name' => 'Barbero no guardado', 'photo' => $file,
+        ], ['Accept' => 'application/json'])->assertUnprocessable()
+            ->assertJsonPath('errors.photo.0', 'La fotografía supera el límite de carga del servidor. Intenta con una imagen más pequeña o contacta con soporte.');
+        $this->assertDatabaseMissing('barbers', ['name' => 'Barbero no guardado']);
+    }
+
     public function test_admin_can_upload_update_and_remove_barber_photo(): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');
