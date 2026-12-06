@@ -168,7 +168,7 @@ onMounted(async () => {
             <div class="profile-appointment-main">
               <div class="profile-appointment-date"><CalendarDays :size="19"/><strong>{{formatDate(a.date)}}</strong></div>
               <div class="profile-appointment-time"><Clock3 :size="15"/><time :datetime="a.date+'T'+a.time">{{a.time}}</time></div>
-              <div class="profile-appointment-description"><strong>{{a.service}}</strong><p>{{a.barber}}</p></div>
+              <div class="profile-appointment-description"><strong>{{a.service}}</strong><p>{{a.barber}}<span v-if="a.price_cents!=null"> · S/ {{(Number(a.price_cents)/100).toFixed(2)}}</span></p></div>
             </div>
             <span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span>
           </article>
@@ -180,7 +180,7 @@ onMounted(async () => {
             <div class="profile-appointment-main">
               <div class="profile-appointment-date"><CalendarDays :size="19"/><strong>{{formatDate(a.date)}}</strong></div>
               <div class="profile-appointment-time"><Clock3 :size="15"/><time :datetime="a.date+'T'+a.time">{{a.time}}</time></div>
-              <div class="profile-appointment-description"><strong>{{a.service}}</strong><p>{{a.barber}}</p></div>
+              <div class="profile-appointment-description"><strong>{{a.service}}</strong><p>{{a.barber}}<span v-if="a.price_cents!=null"> · S/ {{(Number(a.price_cents)/100).toFixed(2)}}</span></p></div>
             </div>
             <span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span>
           </article>

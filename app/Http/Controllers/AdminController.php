@@ -11,6 +11,7 @@ use App\Models\WorkSchedule;
 use App\Services\AppointmentCompletionService;
 use App\Services\BookingConflict;
 use App\Services\BookingService;
+use App\Services\BookingPriceChanged;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -96,10 +97,13 @@ class AdminController extends Controller
             'client_name' => ['required', 'string', 'min:3', 'max:120'],
             'phone' => ['required', 'regex:/^9[0-9]{8}$/'],
             'idempotency_key' => ['required', 'uuid'],
+            'expected_price_cents' => ['sometimes', 'required', 'integer', 'min:0'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
         try {
             return response()->json(['appointment' => $booking->book($data, 'admin', $request->user()->id)], 201);
+        } catch (BookingPriceChanged $e) {
+            return response()->json(['code' => 'BOOKING_PRICE_CHANGED', 'message' => $e->getMessage()], 409);
         } catch (BookingConflict $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }

@@ -173,6 +173,7 @@ class ClientProfileController extends Controller
         $map = fn ($a) => [
             'id' => $a->id, 'date' => $a->starts_at->format('Y-m-d'), 'time' => $a->starts_at->format('H:i'),
             'status' => $a->status, 'service' => $a->service->name, 'barber' => $a->barber_display_name,
+            'price_cents' => $a->price_cents,
         ];
         $upcoming = $client->appointments()->with(['service:id,name', 'barber:id,name'])
             ->where('status', 'confirmed')->where('ends_at', '>', now())->orderBy('starts_at')->limit(30)->get()->map($map);

@@ -9,7 +9,7 @@ class Appointment extends Model
 {
     protected $fillable = [
         'idempotency_key', 'request_hash', 'barber_id', 'barber_original_id', 'barber_name', 'service_id', 'client_id',
-        'starts_at', 'ends_at', 'status', 'source', 'notes',
+        'starts_at', 'ends_at', 'status', 'source', 'notes', 'price_cents',
     ];
     protected $hidden = ['request_hash', 'idempotency_key'];
     protected function casts(): array { return ['starts_at' => 'datetime', 'ends_at' => 'datetime']; }

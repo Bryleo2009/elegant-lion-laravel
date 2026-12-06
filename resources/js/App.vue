@@ -1,7 +1,8 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power } from 'lucide-vue-next'
+import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power, Megaphone, Tag } from 'lucide-vue-next'
 import ClientProfile from './ClientProfile.vue'
+import PortalSettings from './PortalSettings.vue'
 import { normalizePhone, validateBookingContact } from './bookingValidation.js'
 import { appointmentDisplayState, sortAppointmentsForDisplay, timeKeyInZone, whatsappContactUrl } from './appointmentPresentation.js'
 
@@ -77,6 +78,12 @@ const isIosDevice = /iphone|ipad|ipod/i.test(window.navigator.userAgent)
 const showManual = ref(false)
 const manual = ref({barber_id: null, service_id: null, date: '', time: '', client_name: '', phone: '', notes: ''})
 const manualSlots = ref([])
+const bookingQuote = ref(null)
+const manualQuote = ref(null)
+const announcements = ref([])
+const quoteReady = computed(() => bookingQuote.value !== null && !loadingTimes.value)
+let manualQuoteSequence = 0
+let announcementsTimer = null
 const weekNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 const tabs = [
   {id:'agenda', label:'Agenda', icon:CalendarDays},
@@ -84,6 +91,8 @@ const tabs = [
   {id:'equipo', label:'Barberos', icon:Scissors},
   {id:'clientes', label:'Clientes', icon:UsersRound},
   {id:'servicios', label:'Servicios', icon:Settings2},
+  {id:'avisos', label:'Avisos', icon:Megaphone},
+  {id:'precios', label:'Precios', icon:Tag},
 ]
 
 function statusLabel(s) { return ({confirmed:'Confirmada',completed:'Atendida',cancelled:'Cancelada',no_show:'No asistió'})[s] || s }
@@ -122,11 +131,11 @@ const visibleContactErrors = computed(() => ({
   name: (contactTouched.value.name || contactSubmitted.value) ? contactErrors.value.name : '',
   phone: (contactTouched.value.phone || contactSubmitted.value) ? contactErrors.value.phone : '',
 }))
-const canBook = computed(() => barberId.value && serviceId.value && date.value && time.value
+const canBook = computed(() => quoteReady.value && barberId.value && serviceId.value && date.value && time.value
   && ['found', 'new'].includes(clientLookupState.value)
   && !contactErrors.value.name && !contactErrors.value.phone)
 const validClientPhone = computed(() => /^9\d{8}$/.test(normalizePhone(phone.value)))
-const contactReadyToSubmit = computed(() => !busy.value
+const contactReadyToSubmit = computed(() => quoteReady.value && !busy.value
   && (!validClientPhone.value || ['found', 'new'].includes(clientLookupState.value)))
 const activeBarbers = computed(() => barbers.value.filter(barber => barber.active))
 const displayedAppointments = computed(() => sortAppointmentsForDisplay(appointments.value, adminNowKey.value))
@@ -204,6 +213,7 @@ async function loadDayAlternatives(requestId) {
 let lastRequest = 0
 async function loadTimes() {
   const id = ++lastRequest
+  bookingQuote.value = null
   time.value = ''
   times.value = []
   alternativeLoading.value = false
@@ -214,6 +224,7 @@ async function loadTimes() {
     const result = await api('/api/public/availability?' + params)
     if (id === lastRequest) {
       times.value = result.slots
+      bookingQuote.value = result.quote
       if (!result.slots.length) await loadDayAlternatives(id)
     }
   } catch(e) { if (id === lastRequest) fail(e) }
@@ -276,6 +287,7 @@ async function confirmBooking() {
     const result = await api('/api/bookings', { method:'POST', body: {
       barber_id:barberId.value, service_id:serviceId.value, date:date.value, time:time.value,
       client_name:clientLookupState.value === 'found' ? null : name.value.trim(), phone:normalizePhone(phone.value), idempotency_key:bookingId.value,
+      expected_price_cents:bookingQuote.value.price_cents,
     }})
     booked.value = result.appointment
     step.value = 3
@@ -594,17 +606,21 @@ async function installApp() {
   installPrompt.value = null; canInstallApp.value = false
 }
 async function loadManualSlots() {
+  const requestId = ++manualQuoteSequence
+  manualQuote.value = null
   manual.value.time = ''; manualSlots.value = []
   if (!manual.value.barber_id || !manual.value.service_id || !manual.value.date) return
   try {
     const p = new URLSearchParams({barber_id:manual.value.barber_id,service_id:manual.value.service_id,date:manual.value.date})
-    manualSlots.value = (await api('/api/public/availability?' + p)).slots
+    const result = await api('/api/public/availability?' + p)
+    if (requestId === manualQuoteSequence) { manualSlots.value = result.slots; manualQuote.value = result.quote }
   } catch(e) { fail(e) }
 }
 async function saveManual() {
+  if (!manualQuote.value || busy.value) return
   busy.value = true
   try {
-    await api('/api/admin/appointments', {method:'POST',body:{...manual.value,idempotency_key:bookingId.value}})
+    await api('/api/admin/appointments', {method:'POST',body:{...manual.value,idempotency_key:bookingId.value,expected_price_cents:manualQuote.value.price_cents}})
     showManual.value = false; bookingId.value = crypto.randomUUID()
     adminDate.value = manual.value.date; notify('Cita registrada'); await loadAgenda()
   } catch(e) {
@@ -615,6 +631,10 @@ async function saveManual() {
 function openManual() {
   manual.value = {barber_id:barbers.value.filter(b=>b.active)[0]?.id,service_id:services.value.filter(s=>s.active)[0]?.id,date:adminDate.value,time:'',client_name:'',phone:'',notes:''}
   bookingId.value = crypto.randomUUID(); showManual.value = true; loadManualSlots()
+}
+async function refreshAnnouncements() {
+  try { announcements.value = (await api('/api/public/announcements')).announcements }
+  catch (_) { announcements.value = [] }
 }
 let adminClock = null
 onMounted(async () => {
@@ -627,13 +647,18 @@ onMounted(async () => {
       if (user.value && activeTab.value === 'agenda') loadAgenda()
     }, 60000)
     await checkSession()
-  } else if (!isProfile) await loadTimes()
+  } else {
+    await refreshAnnouncements()
+    announcementsTimer = window.setInterval(refreshAnnouncements, 60000)
+    if (!isProfile) await loadTimes()
+  }
 })
 function captureInstallPrompt(event) { event.preventDefault(); installPrompt.value = event; canInstallApp.value = true }
 function clearInstallPrompt() { installPrompt.value = null; canInstallApp.value = false }
 onBeforeUnmount(() => {
   clearBarberPhotoPreview()
   if (adminClock) window.clearInterval(adminClock)
+  if (announcementsTimer) window.clearInterval(announcementsTimer)
   window.removeEventListener('beforeinstallprompt', captureInstallPrompt)
   window.removeEventListener('appinstalled', clearInstallPrompt)
 })
@@ -659,6 +684,9 @@ onBeforeUnmount(() => {
       <span>{{ error || message }}</span><button @click="error='';message=''" aria-label="Cerrar aviso"><X :size="16" /></button>
     </div>
 
+    <section v-if="!isAdmin && announcements.length" class="public-announcements" aria-label="Avisos de la barbería">
+      <article v-for="a in announcements" :key="a.id" class="public-announcement" :class="a.type"><component :is="a.type==='warning'?AlertCircle:a.type==='promotion'?Tag:Megaphone" :size="22"/><div><strong>{{a.title}}</strong><p>{{a.message}}</p></div></article>
+    </section>
     <ClientProfile v-if="isProfile" :api="api" :contact-url="restrictionContactUrl"/>
     <main v-else-if="!isAdmin" class="booking-portal">
       <aside class="booking-story" aria-label="Resumen de tu reserva">
@@ -695,7 +723,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="total">
           <dt>Total en el local</dt>
-          <dd>{{ money(selectedService?.price_cents) }}</dd>
+          <dd>{{step===1 ? money(selectedService?.price_cents) : quoteReady ? money(bookingQuote.price_cents) : 'Por calcular'}}<small v-if="step===1">Precio base</small><small v-else-if="bookingQuote?.temporary">Tarifa temporal</small></dd>
         </div>
       </dl>
     </section>
@@ -719,7 +747,7 @@ onBeforeUnmount(() => {
             <header class="booking-heading">
               <p>COMENCEMOS</p>
               <h2>¿Qué hacemos por ti?</h2>
-              <span>Selecciona un servicio y el profesional que prefieras.</span>
+              <span>Selecciona un servicio y el profesional que prefieras. Los precios base pueden variar según la fecha.</span>
             </header>
             <fieldset class="booking-fieldset">
               <legend>Servicio</legend>
@@ -780,8 +808,8 @@ onBeforeUnmount(() => {
               </template>
               <div v-else class="time-choice-grid"><button v-for="t in times" :key="t" type="button" :aria-pressed="time===t" class="time-choice" :class="{selected:time===t}" @click="time=t"><Clock3 :size="15"/> {{t}}</button></div>
             </fieldset>
-            <div class="mobile-selection"><span>{{selectedService?.name}} · {{selectedBarber?.name}}</span><strong>{{money(selectedService?.price_cents)}}</strong></div>
-            <button class="booking-primary" :disabled="!time" @click="step=3">Revisar y confirmar <ArrowRight :size="19"/></button>
+            <div class="mobile-selection"><span>{{selectedService?.name}} · {{selectedBarber?.name}}</span><strong>{{quoteReady?money(bookingQuote.price_cents):'Por calcular'}}</strong></div>
+            <button class="booking-primary" :disabled="!time || !quoteReady" @click="step=3">Revisar y confirmar <ArrowRight :size="19"/></button>
           </template>
 
           <template v-else-if="step === 3">
@@ -795,7 +823,8 @@ onBeforeUnmount(() => {
               <div><span><Scissors :size="16"/> Servicio</span><strong>{{selectedService?.name}}</strong></div>
               <div><span><UserRound :size="16"/> Profesional</span><strong>{{selectedBarber?.name}}</strong></div>
               <div><span><CalendarDays :size="16"/> Fecha y hora</span><strong>{{dateLabel(date)}} · {{time}}</strong></div>
-              <div class="review-total"><span>Total a pagar en el local</span><strong>{{money(selectedService?.price_cents)}}</strong></div>
+              <div v-if="bookingQuote?.temporary" class="temporary-price-info"><span>Tarifa especial para la fecha elegida</span><strong>{{money(bookingQuote.base_price_cents)}} precio base</strong></div>
+               <div class="review-total"><span>Total a pagar en el local</span><strong>{{quoteReady?money(bookingQuote.price_cents):'Por calcular'}}</strong></div>
             </div>
             <form class="booking-contact" @submit.prevent="confirmBooking" novalidate>
               <div class="contact-grid">
@@ -841,6 +870,7 @@ onBeforeUnmount(() => {
             <div><span>Servicio</span><strong>{{booked.service}}</strong></div>
             <div><span>Profesional</span><strong>{{booked.barber}}</strong></div>
             <div><span>Fecha y hora</span><strong>{{dateLabel(booked.date)}} · {{booked.time}}</strong></div>
+             <div v-if="booked.price_cents!=null" class="review-total"><span>Total en el local</span><strong>{{money(booked.price_cents)}}</strong></div>
           </div>
           <button class="booking-primary" @click="resetBooking">Hacer otra reserva <ArrowRight :size="19"/></button>
         </div>
@@ -884,7 +914,7 @@ onBeforeUnmount(() => {
                   <div v-if="appointmentDisplayState(a,adminNowKey)!=='upcoming' && (index===0 || appointmentDisplayState(displayedAppointments[index-1],adminNowKey)==='upcoming')" class="appointment-history-divider"><span>Historial del día</span><small>Finalizadas o con hora vencida</small></div>
                   <article class="appointment-card" :class="[`is-${appointmentDisplayState(a,adminNowKey)}`,{'is-muted':appointmentDisplayState(a,adminNowKey)!=='upcoming'}]">
                     <div class="appt-time"><strong>{{a.time || a.starts_at?.slice(11,16)}}</strong><small>{{a.service?.duration_minutes}} MIN</small></div>
-                    <div class="appt-main"><div class="appt-top"><strong>{{a.client?.name}}</strong><span v-if="a.client?.booking_restricted" class="restriction-badge">Restringido</span><span v-if="appointmentDisplayState(a,adminNowKey)==='past'" class="status-pill past">Hora pasada</span><span v-else class="status-pill" :class="a.status">{{a.status==='completed' && a.auto_completed ? 'Atendida (automática)' : statusLabel(a.status)}}</span></div><p>{{a.service?.name}} · {{a.barber_name || a.barber?.name || 'Profesional eliminado'}}</p><div class="appointment-contact"><a :href="'tel:'+a.client?.phone" class="phone-link"><Phone :size="12"/> {{a.client?.phone}}</a><a :href="whatsappContactUrl(a.client?.phone,a.client?.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link" aria-label="Contactar por WhatsApp"><MessageCircle :size="14"/> WhatsApp</a><template v-if="['no_show','cancelled'].includes(a.status) || a.client?.booking_restricted"><button v-if="a.client?.booking_restricted" type="button" class="booking-restriction-action enable" @click="releaseClient(a.client)" :disabled="busy"><ShieldCheck :size="14"/> Habilitar reservas</button><button v-else type="button" class="booking-restriction-action restrict" @click="restrictClient(a.client,a.id)" :disabled="busy"><Ban :size="14"/> Restringir reservas</button></template></div><div v-if="a.status==='confirmed' || (a.status==='completed' && a.auto_completed)" class="appt-actions"><button v-if="a.status==='confirmed'" @click="changeStatus(a,'completed')" :disabled="busy"><CheckCircle2 :size="14"/> Atendió</button><button @click="changeStatus(a,'no_show')" :disabled="busy"><Ban :size="14"/> {{a.status==='completed' ? 'Corregir: no asistió' : 'No asistió'}}</button><button v-if="a.status==='confirmed'" @click="changeStatus(a,'cancelled')" :disabled="busy" class="danger-text">Cancelar</button></div></div>
+                    <div class="appt-main"><div class="appt-top"><strong>{{a.client?.name}}</strong><span v-if="a.client?.booking_restricted" class="restriction-badge">Restringido</span><span v-if="appointmentDisplayState(a,adminNowKey)==='past'" class="status-pill past">Hora pasada</span><span v-else class="status-pill" :class="a.status">{{a.status==='completed' && a.auto_completed ? 'Atendida (automática)' : statusLabel(a.status)}}</span></div><p>{{a.service?.name}} · {{a.barber_name || a.barber?.name || 'Profesional eliminado'}}<span v-if="a.price_cents!=null"> · {{money(a.price_cents)}}</span></p><div class="appointment-contact"><a :href="'tel:'+a.client?.phone" class="phone-link"><Phone :size="12"/> {{a.client?.phone}}</a><a :href="whatsappContactUrl(a.client?.phone,a.client?.name)" target="_blank" rel="noopener noreferrer" class="whatsapp-link" aria-label="Contactar por WhatsApp"><MessageCircle :size="14"/> WhatsApp</a><template v-if="['no_show','cancelled'].includes(a.status) || a.client?.booking_restricted"><button v-if="a.client?.booking_restricted" type="button" class="booking-restriction-action enable" @click="releaseClient(a.client)" :disabled="busy"><ShieldCheck :size="14"/> Habilitar reservas</button><button v-else type="button" class="booking-restriction-action restrict" @click="restrictClient(a.client,a.id)" :disabled="busy"><Ban :size="14"/> Restringir reservas</button></template></div><div v-if="a.status==='confirmed' || (a.status==='completed' && a.auto_completed)" class="appt-actions"><button v-if="a.status==='confirmed'" @click="changeStatus(a,'completed')" :disabled="busy"><CheckCircle2 :size="14"/> Atendió</button><button @click="changeStatus(a,'no_show')" :disabled="busy"><Ban :size="14"/> {{a.status==='completed' ? 'Corregir: no asistió' : 'No asistió'}}</button><button v-if="a.status==='confirmed'" @click="changeStatus(a,'cancelled')" :disabled="busy" class="danger-text">Cancelar</button></div></div>
                   </article>
                 </template>
               </div>
@@ -1021,6 +1051,7 @@ onBeforeUnmount(() => {
               </section>
             </template>
 
+            <PortalSettings v-else-if="['avisos','precios'].includes(activeTab)" :key="activeTab" :mode="activeTab" :api="api" :services="services" :today="setup.today"/>
             <template v-else-if="activeTab==='servicios'">
               <div class="panel-head"><div><span class="overline">TU CARTA</span><h2>Servicios</h2></div></div>
               <div class="service-admin-list"><div v-for="s in services" :key="s.id" class="service-edit"><label class="form-label">Servicio<input v-model="s.name" /></label><label class="form-label">Minutos<input type="number" v-model.number="s.duration_minutes" min="15" max="180" step="15"/></label><label class="form-label">Precio (S/)<input type="number" min="0" step="0.01" :value="(Number(s.price_cents)/100).toFixed(2)" @change="s.price_cents=Math.round(Number($event.target.value||0)*100)"/></label><label class="service-toggle"><input type="checkbox" v-model="s.active"/> Visible</label><div class="service-actions"><button class="icon-button" @click="updateService(s)" aria-label="Guardar servicio"><Save :size="17"/></button><button class="icon-button delete-button" @click="deleteService(s)" aria-label="Eliminar servicio"><Trash2 :size="17"/></button></div></div></div>
@@ -1041,6 +1072,6 @@ onBeforeUnmount(() => {
       </div>
     </footer>
     <div v-if="restrictionHistory" class="modal-backdrop" @click.self="restrictionHistory=null"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="restriction-history-title"><div class="modal-head"><h2 id="restriction-history-title">Historial de restricciones</h2><button class="icon-button" @click="restrictionHistory=null" aria-label="Cerrar"><X :size="19"/></button></div><p>{{restrictionHistory.name}}</p><div v-if="!restrictionHistory.items.length" class="quiet-empty">No hay restricciones registradas.</div><div v-else class="simple-list"><article v-for="r in restrictionHistory.items" :key="r.id" class="simple-row"><div><strong>{{r.released_at ? 'Levantada' : 'Vigente'}} · Cita #{{r.appointment_id}}</strong><p>{{r.reason}}</p><small>{{r.restricted_at}} · {{r.restricted_by_name || 'Usuario no disponible'}}</small><p v-if="r.released_at">Habilitada: {{r.released_at}} · {{r.released_by_name || 'Usuario no disponible'}}<br/>{{r.release_reason}}</p></div></article></div></section></div>
-    <div v-if="showManual" class="modal-backdrop" @click.self="showManual=false" role="presentation"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="manual-title"><div class="modal-head"><h2 id="manual-title">Nueva reserva manual</h2><button class="icon-button" @click="showManual=false" aria-label="Cerrar"><X :size="19"/></button></div><form @submit.prevent="saveManual" class="manual-form"><label class="form-label">Barbero<select v-model="manual.barber_id" @change="loadManualSlots"><option v-for="b in activeBarbers" :key="b.id" :value="b.id">{{b.name}}</option></select></label><label class="form-label">Servicio<select v-model="manual.service_id" @change="loadManualSlots"><option v-for="s in services.filter(s=>s.active)" :key="s.id" :value="s.id">{{s.name}}</option></select></label><label class="form-label">Fecha<input type="date" :min="setup.today" :max="manualBookingMaxDate" v-model="manual.date" @change="loadManualSlots" required/></label><label class="form-label">Hora<select v-model="manual.time" required><option disabled value="">Selecciona horario</option><option v-for="t in manualSlots" :key="t">{{t}}</option></select></label><label class="form-label">Nombre del cliente<input v-model="manual.client_name" minlength="3" required placeholder="Nombre completo"/></label><label class="form-label">Celular<input v-model="manual.phone" required inputmode="numeric" placeholder="987654321"/></label><label class="form-label full">Notas (opcional)<input v-model="manual.notes" maxlength="1000" placeholder="Observaciones internas"/></label><button class="btn-main full" :disabled="busy||!manual.time">{{busy?'Guardando…':'Crear cita'}} <ArrowRight :size="18"/></button></form></section></div>
+    <div v-if="showManual" class="modal-backdrop" @click.self="showManual=false" role="presentation"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="manual-title"><div class="modal-head"><h2 id="manual-title">Nueva reserva manual</h2><button class="icon-button" @click="showManual=false" aria-label="Cerrar"><X :size="19"/></button></div><form @submit.prevent="saveManual" class="manual-form"><label class="form-label">Barbero<select v-model="manual.barber_id" @change="loadManualSlots"><option v-for="b in activeBarbers" :key="b.id" :value="b.id">{{b.name}}</option></select></label><label class="form-label">Servicio<select v-model="manual.service_id" @change="loadManualSlots"><option v-for="s in services.filter(s=>s.active)" :key="s.id" :value="s.id">{{s.name}}</option></select></label><label class="form-label">Fecha<input type="date" :min="setup.today" :max="manualBookingMaxDate" v-model="manual.date" @change="loadManualSlots" required/></label><label class="form-label">Hora<select v-model="manual.time" required><option disabled value="">Selecciona horario</option><option v-for="t in manualSlots" :key="t">{{t}}</option></select></label><label class="form-label">Nombre del cliente<input v-model="manual.client_name" minlength="3" required placeholder="Nombre completo"/></label><label class="form-label">Celular<input v-model="manual.phone" required inputmode="numeric" placeholder="987654321"/></label><label class="form-label full">Notas (opcional)<input v-model="manual.notes" maxlength="1000" placeholder="Observaciones internas"/></label><p v-if="manualQuote" class="full manual-price-summary">Total: <strong>{{money(manualQuote.price_cents)}}</strong><span v-if="manualQuote.temporary"> · Tarifa temporal</span></p><button class="btn-main full" :disabled="busy||!manual.time||!manualQuote">{{busy?'Guardando…':'Crear cita'}} <ArrowRight :size="18"/></button></form></section></div>
   </div>
 </template>

@@ -3,6 +3,7 @@
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ClientProfileController;
 use App\Http\Controllers\PublicBookingController;
+use App\Http\Controllers\PortalSettingsController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'app');
@@ -11,6 +12,7 @@ Route::view('/admin', 'app');
 Route::redirect('/login', '/admin')->name('login');
 
 Route::prefix('api')->group(function () {
+    Route::get('/public/announcements', [PortalSettingsController::class, 'publicAnnouncements'])->middleware('throttle:60,1');
     Route::get('/public/setup', [PublicBookingController::class, 'setup']);
     Route::get('/public/barbers/{barber}/photo/{filename}', [PublicBookingController::class, 'barberPhoto'])->where('filename', '[A-Za-z0-9._-]+');
     Route::get('/public/client-lookup', [PublicBookingController::class, 'lookupClient'])->middleware('throttle:10,1');
@@ -44,6 +46,14 @@ Route::prefix('api')->group(function () {
         Route::post('/barbers', [AdminController::class, 'barberStore']);
         Route::patch('/barbers/{barber}', [AdminController::class, 'barberUpdate']);
         Route::delete('/barbers/{barber}', [AdminController::class, 'barberDestroy']);
+        Route::get('/announcements', [PortalSettingsController::class, 'announcements']);
+        Route::post('/announcements', [PortalSettingsController::class, 'saveAnnouncement']);
+        Route::patch('/announcements/{id}', [PortalSettingsController::class, 'saveAnnouncement'])->whereNumber('id');
+        Route::delete('/announcements/{id}', [PortalSettingsController::class, 'deleteAnnouncement'])->whereNumber('id');
+        Route::get('/temporary-prices', [PortalSettingsController::class, 'prices']);
+        Route::post('/temporary-prices', [PortalSettingsController::class, 'savePrice']);
+        Route::patch('/temporary-prices/{id}', [PortalSettingsController::class, 'savePrice'])->whereNumber('id');
+        Route::delete('/temporary-prices/{id}', [PortalSettingsController::class, 'deletePrice'])->whereNumber('id');
         Route::get('/services', [AdminController::class, 'services']);
         Route::post('/services', [AdminController::class, 'serviceStore']);
         Route::patch('/services/{service}', [AdminController::class, 'serviceUpdate']);

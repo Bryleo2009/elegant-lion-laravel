@@ -49,6 +49,40 @@ class BookingTest extends TestCase
         ];
     }
 
+    public function test_scheduled_announcements_are_visible_only_during_enabled_dates(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-24 10:00:00', config('app.timezone')));
+        $admin = User::create(['name'=>'Owner','email'=>'settings@example.test','password'=>bcrypt('long-password'),'is_admin'=>true]);
+        $data = ['title'=>'Festividades','message'=>'Horario especial','type'=>'warning','starts_on'=>'2026-12-24','ends_on'=>'2026-12-25','active'=>true];
+        $this->postJson('/api/admin/announcements',$data)->assertUnauthorized();
+        $id = $this->actingAs($admin)->postJson('/api/admin/announcements',$data)->assertOk()->json('item.id');
+        $this->getJson('/api/public/announcements')->assertJsonCount(1,'announcements')->assertJsonPath('announcements.0.id',$id);
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-25 23:59:00',config('app.timezone')));
+        $this->getJson('/api/public/announcements')->assertJsonCount(1,'announcements');
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-26 00:00:00',config('app.timezone')));
+        $this->getJson('/api/public/announcements')->assertJsonCount(0,'announcements');
+        $this->travelBack();
+    }
+
+    public function test_temporary_prices_follow_appointment_date_and_are_preserved(): void
+    {
+        [$barber,$service] = $this->setupCatalog();
+        $booking = $this->bookingData($barber,$service);
+        $admin = User::create(['name'=>'Owner','email'=>'prices@example.test','password'=>bcrypt('long-password'),'is_admin'=>true]);
+        $rule = ['service_id'=>$service->id,'price_cents'=>5500,'starts_on'=>$booking['date'],'ends_on'=>$booking['date'],'active'=>true];
+        $this->postJson('/api/admin/temporary-prices',$rule)->assertUnauthorized();
+        $id = $this->actingAs($admin)->postJson('/api/admin/temporary-prices',$rule)->assertOk()->json('item.id');
+        $this->postJson('/api/admin/temporary-prices',$rule)->assertUnprocessable();
+        $this->getJson('/api/public/availability?'.http_build_query(['barber_id'=>$barber->id,'service_id'=>$service->id,'date'=>$booking['date']]))
+            ->assertOk()->assertJsonPath('quote.price_cents',5500);
+        $this->postJson('/api/bookings',$booking+['expected_price_cents'=>1])->assertStatus(409)->assertJsonPath('code','BOOKING_PRICE_CHANGED');
+        $appointment = $this->postJson('/api/bookings',$booking+['expected_price_cents'=>5500])->assertCreated()->assertJsonPath('appointment.price_cents',5500)->json('appointment.id');
+        $this->deleteJson('/api/admin/temporary-prices/'.$id)->assertOk();
+        $this->assertDatabaseHas('appointments',['id'=>$appointment,'price_cents'=>5500]);
+        $this->getJson('/api/public/availability?'.http_build_query(['barber_id'=>$barber->id,'service_id'=>$service->id,'date'=>$booking['date']]))
+            ->assertJsonPath('quote.price_cents',$service->price_cents);
+    }
+
     public function test_cancelled_appointment_allows_optional_booking_restriction(): void
     {
         [$barber, $service] = $this->setupCatalog();

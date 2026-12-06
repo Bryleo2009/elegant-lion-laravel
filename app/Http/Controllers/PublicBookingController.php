@@ -6,6 +6,7 @@ use App\Models\Client;
 use App\Models\Service;
 use App\Services\BookingConflict;
 use App\Services\BookingService;
+use App\Services\BookingPriceChanged;
 use App\Services\BookingRestricted;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -60,7 +61,9 @@ class PublicBookingController extends Controller
             'service_id' => ['required', 'integer', 'exists:services,id'],
             'date' => ['required', 'date_format:Y-m-d'],
         ]);
-        return response()->json(['slots' => $booking->availability($data['barber_id'], $data['service_id'], $data['date'])]);
+        return response()->json(['slots' => $booking->availability($data['barber_id'], $data['service_id'], $data['date']),
+            'quote' => app(\App\Services\TemporaryPricing::class)->quote(Service::findOrFail($data['service_id']), $data['date'])])
+            ->header('Cache-Control', 'no-store');
     }
 
     /** Disponibilidad real por profesional, para mostrar alternativas sin mezclar agendas. */
@@ -103,6 +106,7 @@ class PublicBookingController extends Controller
             'client_name' => ['nullable', 'string', 'min:3', 'max:120'],
             'phone' => ['required', 'regex:/^9[0-9]{8}$/'],
             'idempotency_key' => ['required', 'uuid'],
+            'expected_price_cents' => ['sometimes', 'required', 'integer', 'min:0'],
         ]);
         if (! Client::where('phone', $data['phone'])->exists()
             && trim((string) ($data['client_name'] ?? '')) === '') {
@@ -120,7 +124,10 @@ class PublicBookingController extends Controller
                 'barber' => $appointment->barber_display_name,
                 'service' => $appointment->service->name,
                 'name' => $appointment->client->name,
+                'price_cents' => $appointment->price_cents,
             ]], 201);
+        } catch (BookingPriceChanged $e) {
+            return response()->json(['code' => 'BOOKING_PRICE_CHANGED', 'message' => $e->getMessage()], 409);
         } catch (BookingRestricted $e) {
             return response()->json(['code' => 'BOOKING_RESTRICTED', 'message' => $e->getMessage()], 403)
                 ->header('Cache-Control', 'private, no-store');

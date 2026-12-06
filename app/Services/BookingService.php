@@ -122,7 +122,11 @@ class BookingService
                 $barber = Barber::whereKey($data['barber_id'])->lockForUpdate()->firstOrFail();
                 // Segundo chequeo: otro request puede haber confirmado mientras esperábamos el lock.
                 if ($existing = $this->checkExisting($key, $hash)) return $existing->load(['client', 'service', 'barber']);
-                $service = Service::findOrFail($data['service_id']);
+                $service = Service::whereKey($data['service_id'])->lockForUpdate()->firstOrFail();
+                $quote = app(TemporaryPricing::class)->quote($service, $data['date'], true);
+                if (isset($data['expected_price_cents']) && (int) $data['expected_price_cents'] !== $quote['price_cents']) {
+                    throw new BookingPriceChanged('El precio de la cita cambió. Revisa el nuevo importe antes de confirmar.');
+                }
                 $start = $this->timestamp($data['date'], $data['time']);
                 $occupied = array_fill_keys(
                     AppointmentSlot::where('barber_id', $barber->id)->where('day', $data['date'])
@@ -152,6 +156,7 @@ class BookingService
                     'starts_at' => $start->format('Y-m-d H:i:s'),
                     'ends_at' => $start->addMinutes($service->duration_minutes)->format('Y-m-d H:i:s'),
                     'status' => 'confirmed', 'source' => $source, 'notes' => $data['notes'] ?? null,
+                    'price_cents' => $quote['price_cents'],
                 ]);
                 $rows = [];
                 foreach ($this->periods($start, $service->duration_minutes) as $period) {
