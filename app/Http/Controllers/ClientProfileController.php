@@ -12,7 +12,9 @@ class ClientProfileController extends Controller
 {
     private const COOKIE = 'elegant_lion_profile';
     private const MESSAGE = 'No pudimos verificar tu acceso. Si necesitas ayuda, comunícate con la barbería.';
-    private const LIMIT = 2;
+    private const PHONE_LIMIT = 2;
+    private const IP_LIMIT = 20;
+    private const LIMIT_MESSAGE = 'Demasiados intentos de acceso. Inténtalo más tarde o comunícate con la barbería.';
 
     private function response(array $data, int $status = 200): JsonResponse
     {
@@ -79,8 +81,11 @@ class ClientProfileController extends Controller
 
             // Los desafíos emitidos cuentan como intentos, incluso si se abandonan.
             // Los límites son globales por teléfono e IP, no por cookie ni navegador.
-            foreach ($rows as $row) {
-                if ($row->attempts >= self::LIMIT) return $this->response(['message' => self::MESSAGE], 429);
+            foreach ($rows as $key => $row) {
+                $limit = $key === $phoneKey ? self::PHONE_LIMIT : self::IP_LIMIT;
+                if ($row->attempts >= $limit) {
+                    return $this->response(['message' => self::LIMIT_MESSAGE], 429);
+                }
             }
             foreach ($keys as $key) {
                 DB::table('client_profile_verifications')->where('bucket', $key)->increment('attempts');

@@ -107,13 +107,54 @@ class ClientProfileTest extends TestCase
         $this->assertDatabaseCount('client_profile_sessions', 0);
     }
 
-    public function test_ip_limit_also_applies_to_other_numbers_and_missing_history_is_generic(): void
+    public function test_registered_client_without_appointments_can_access_profile(): void
+    {
+        $client = $this->client('987654321', false);
+        $challenge = $this->challenge();
+        $this->assertSame('¿Con qué nombre te registraste?', $challenge['question']);
+        $stored = $this->storedChallenge();
+        $this->assertSame($client->name, collect($challenge['options'])->firstWhere('id', $stored['answer'])['label']);
+        $this->postJson('/api/profile/verify', [
+            'challenge_id' => $challenge['id'], 'option_id' => $stored['answer'],
+        ])->assertOk()->assertJsonPath('verified', true);
+        $this->assertDatabaseCount('client_profile_sessions', 1);
+    }
+
+    public function test_single_word_names_and_non_attended_reservations_can_generate_questions(): void
+    {
+        $client = $this->client('987654321', false);
+        $client->update(['name' => 'Luis']);
+        $generator = app(\App\Services\ClientProfileQuestions::class);
+        $question = $generator->generate($client);
+        $this->assertCount(4, $question['options']);
+        $this->assertSame('Luis', collect($question['options'])->firstWhere('id', $question['answer'])['label']);
+
+        $other = $this->client('987654322');
+        foreach (['confirmed', 'cancelled', 'no_show'] as $status) {
+            $other->appointments()->update(['status' => $status]);
+            $this->assertCount(4, $generator->generate($other)['options']);
+        }
+    }
+
+    public function test_shared_ip_does_not_block_second_client_after_two_attempts(): void
     {
         $this->client('987654321', false);
-        $noHistory = $this->postJson('/api/profile/challenge', ['phone' => '987654321'])->assertForbidden()->json('message');
-        $unknown = $this->postJson('/api/profile/challenge', ['phone' => '987654322'])->assertForbidden()->json('message');
-        $this->assertSame($noHistory, $unknown);
-        $this->postJson('/api/profile/challenge', ['phone' => '987654323'])->assertTooManyRequests();
+        $this->client('987654322', false);
+        $first = $this->challenge();
+        $stored = $this->storedChallenge();
+        $wrong = collect($first['options'])->first(fn ($o) => $o['id'] !== $stored['answer'])['id'];
+        $this->postJson('/api/profile/verify', ['challenge_id' => $first['id'], 'option_id' => $wrong])->assertForbidden();
+        $this->challenge();
+        $this->challenge('987654322');
+    }
+
+    public function test_ip_daily_limit_and_unknown_number(): void
+    {
+        $this->client('987654321', false);
+        $this->postJson('/api/profile/challenge', ['phone' => '987654322'])->assertForbidden();
+        $key = 'i:'.hash_hmac('sha256', '127.0.0.1', (string) config('app.key'));
+        DB::table('client_profile_verifications')->where('bucket', $key)->update(['attempts' => 20]);
+        $this->postJson('/api/profile/challenge', ['phone' => '987654321'])->assertTooManyRequests();
     }
 
     public function test_expired_question_and_expired_profile_token_are_rejected(): void
