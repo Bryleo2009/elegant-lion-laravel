@@ -14,6 +14,7 @@ class Barber extends Model
         return $this->photo_path ? '/api/public/barbers/'.$this->id.'/photo/'.basename($this->photo_path) : null;
     }
     protected function casts(): array { return ['active' => 'boolean']; }
+    public function account(): \Illuminate\Database\Eloquent\Relations\HasOne { return $this->hasOne(User::class); }
     public function appointments(): HasMany { return $this->hasMany(Appointment::class); }
     public function schedules(): HasMany { return $this->hasMany(WorkSchedule::class); }
     public function timeOffs(): HasMany { return $this->hasMany(TimeOff::class); }

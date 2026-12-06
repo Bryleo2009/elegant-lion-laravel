@@ -4,11 +4,14 @@ use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ClientProfileController;
 use App\Http\Controllers\PublicBookingController;
 use App\Http\Controllers\PortalSettingsController;
+use App\Http\Controllers\BarberAccountController;
+use App\Http\Controllers\BarberPortalController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'app');
 Route::get('/perfil', fn () => response()->view('app')->header('Cache-Control', 'private, no-store'));
 Route::view('/admin', 'app');
+Route::get('/barbero', fn () => response()->view('app')->header('Cache-Control','private, no-store'));
 Route::redirect('/login', '/admin')->name('login');
 
 Route::prefix('api')->group(function () {
@@ -29,6 +32,15 @@ Route::prefix('api')->group(function () {
         Route::post('/logout', [ClientProfileController::class, 'logout'])->block(10, 10);
     });
 
+    Route::prefix('barber')->group(function () {
+        Route::post('/login', [BarberPortalController::class, 'login'])->middleware('throttle:login')->block(10,10);
+        Route::get('/session', [BarberPortalController::class, 'session'])->middleware('throttle:60,1');
+        Route::get('/agenda', [BarberPortalController::class, 'agenda'])->middleware('throttle:60,1');
+        Route::get('/schedules', [BarberPortalController::class, 'schedules'])->middleware('throttle:60,1');
+        Route::patch('/password', [BarberPortalController::class, 'password'])->middleware('throttle:login')->block(10,10);
+        Route::post('/logout', [BarberPortalController::class, 'logout'])->block(10,10);
+    });
+
     Route::post('/admin/login', [AdminController::class, 'login'])->middleware('throttle:login');
     Route::get('/admin/session', [AdminController::class, 'session']);
     Route::middleware(['auth', 'admin'])->prefix('admin')->group(function () {
@@ -44,6 +56,7 @@ Route::prefix('api')->group(function () {
         Route::delete('/clients/{client}/booking-restriction', [AdminController::class, 'releaseBooking']);
         Route::get('/barbers', [AdminController::class, 'barbers']);
         Route::post('/barbers', [AdminController::class, 'barberStore']);
+        Route::put('/barbers/{barber}/account', [BarberAccountController::class, 'save']);
         Route::patch('/barbers/{barber}', [AdminController::class, 'barberUpdate']);
         Route::delete('/barbers/{barber}', [AdminController::class, 'barberDestroy']);
         Route::get('/announcements', [PortalSettingsController::class, 'announcements']);

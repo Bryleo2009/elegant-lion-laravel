@@ -3,12 +3,15 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power, Megaphone, Tag } from 'lucide-vue-next'
 import ClientProfile from './ClientProfile.vue'
 import PortalSettings from './PortalSettings.vue'
+import BarberPortal from './BarberPortal.vue'
+import BarberAccount from './BarberAccount.vue'
 import { normalizePhone, validateBookingContact } from './bookingValidation.js'
 import { appointmentDisplayState, sortAppointmentsForDisplay, timeKeyInZone, whatsappContactUrl } from './appointmentPresentation.js'
 
 // URL pública: Vue no debe convertir la imagen en una importación de Vite.
 const logoUrl = '/logo.png'
 const isAdmin = window.location.pathname.startsWith('/admin')
+const isBarber = /^\/barbero\/?$/.test(window.location.pathname)
 const isProfile = /^\/perfil\/?$/.test(window.location.pathname)
 const user = ref(null)
 const loading = ref(false)
@@ -55,6 +58,7 @@ const restrictionHistory = ref(null)
 const newClient = ref({name: '', phone: '', notes: ''})
 const newBarber = ref({name: '', subtitle: '', photo: null})
 const editingBarber = ref(null)
+const accountBarber = ref(null)
 const barberPhotoInput = ref(null)
 const barberPhotoAccept = 'image/jpeg,image/png,image/webp'
 const barberPhotoPreview = ref('')
@@ -186,7 +190,7 @@ async function loadInitialAvailability() {
   const requestId = ++previewRequest
   previewLoaded.value = false
   availabilityPreview.value = {}
-  if (isAdmin || !serviceId.value || !setup.value.today || !setup.value.barbers.length) return
+  if (isAdmin || isBarber || isProfile || !serviceId.value || !setup.value.today || !setup.value.barbers.length) return
   try {
     const params = new URLSearchParams({service_id: serviceId.value, date: setup.value.today, days: previewDays.value})
     const result = await api('/api/public/availability-overview?' + params)
@@ -640,6 +644,7 @@ let adminClock = null
 onMounted(async () => {
   window.addEventListener('beforeinstallprompt', captureInstallPrompt)
   window.addEventListener('appinstalled', clearInstallPrompt)
+  if (isBarber) return
   await initSetup()
   if (isAdmin) {
     adminClock = window.setInterval(() => {
@@ -672,9 +677,9 @@ onBeforeUnmount(() => {
           <img :src="logoUrl" alt="Logo Elegant Lion" class="brand-logo" />
           <span class="brand-title">ELEGANT LION <small>BARBERSHOP</small></span>
         </a>
-        <div class="header-actions"><a v-if="!isAdmin" :href="isProfile ? '/' : '/perfil'" class="header-link profile-header-link"><UserRound :size="15"/> {{isProfile ? 'Reservar' : 'Mi perfil'}}</a><button v-if="!isAdmin && !isProfile && (canInstallApp || isIosDevice)" class="install-button" @click="installApp"><Download :size="15"/> Instalar app</button><a :href="isAdmin ? '/' : '/admin'" class="header-link">
-          <template v-if="isAdmin"><ArrowLeft :size="15" /> Reservas</template>
-          <template v-else><ShieldCheck :size="15" /> Acceso</template>
+        <div class="header-actions"><a v-if="!isAdmin && !isBarber" :href="isProfile ? '/' : '/perfil'" class="header-link profile-header-link"><UserRound :size="15"/> {{isProfile ? 'Reservar' : 'Mi perfil'}}</a><button v-if="!isAdmin && !isBarber && !isProfile && (canInstallApp || isIosDevice)" class="install-button" @click="installApp"><Download :size="15"/> Instalar app</button><a :href="isAdmin || isBarber ? '/' : '/barbero'" class="header-link">
+          <template v-if="isAdmin || isBarber"><ArrowLeft :size="15" /> Reservas</template>
+          <template v-else><Scissors :size="15" /> Personal</template>
         </a></div>
       </div>
     </header>
@@ -684,10 +689,11 @@ onBeforeUnmount(() => {
       <span>{{ error || message }}</span><button @click="error='';message=''" aria-label="Cerrar aviso"><X :size="16" /></button>
     </div>
 
-    <section v-if="!isAdmin && announcements.length" class="public-announcements" aria-label="Avisos de la barbería">
+    <section v-if="!isAdmin && !isBarber && announcements.length" class="public-announcements" aria-label="Avisos de la barbería">
       <article v-for="a in announcements" :key="a.id" class="public-announcement" :class="a.type"><component :is="a.type==='warning'?AlertCircle:a.type==='promotion'?Tag:Megaphone" :size="22"/><div><strong>{{a.title}}</strong><p>{{a.message}}</p></div></article>
     </section>
-    <ClientProfile v-if="isProfile" :api="api" :contact-url="restrictionContactUrl"/>
+    <BarberPortal v-if="isBarber" :api="api"/>
+    <ClientProfile v-else-if="isProfile" :api="api" :contact-url="restrictionContactUrl"/>
     <main v-else-if="!isAdmin" class="booking-portal">
       <aside class="booking-story" aria-label="Resumen de tu reserva">
   <div class="story-inner">
@@ -942,11 +948,11 @@ onBeforeUnmount(() => {
                     <span class="staff-avatar"><img v-if="b.photo_url" :src="b.photo_url" alt="" @error="b.photo_url=null"/><template v-else>{{b.name[0]}}</template></span>
                     <span class="barber-directory-copy">
                       <strong>{{b.name}}</strong><small>{{b.subtitle || 'Barbero'}}</small>
-                      <small class="barber-directory-meta"><span class="barber-state" :class="{inactive:!b.active}"><span aria-hidden="true" class="barber-state-dot"></span>{{b.active?'Activo':'Inactivo'}}</span><span v-if="b.pending_appointments_count">{{b.pending_appointments_count}} {{b.pending_appointments_count===1?'cita pendiente':'citas pendientes'}}</span></small>
+                      <small class="barber-account-state" :class="{enabled:b.account?.barber_access_enabled && b.active}">{{!b.account?'Sin acceso':b.account.barber_access_enabled && b.active?'Acceso habilitado':'Acceso deshabilitado'}}</small><small class="barber-directory-meta"><span class="barber-state" :class="{inactive:!b.active}"><span aria-hidden="true" class="barber-state-dot"></span>{{b.active?'Activo':'Inactivo'}}</span><span v-if="b.pending_appointments_count">{{b.pending_appointments_count}} {{b.pending_appointments_count===1?'cita pendiente':'citas pendientes'}}</span></small>
                     </span>
                   </span>
                   <span class="row-controls barber-directory-actions">
-                    <button type="button" class="icon-button" @click="editBarber(b)" :disabled="busy" :aria-label="'Editar a '+b.name" title="Editar"><Pencil :size="16"/></button>
+                    <button type="button" class="icon-button" @click="accountBarber=b" :disabled="busy" :aria-label="'Gestionar acceso de '+b.name" title="Gestionar acceso"><ShieldCheck :size="16"/></button><button type="button" class="icon-button" @click="editBarber(b)" :disabled="busy" :aria-label="'Editar a '+b.name" title="Editar"><Pencil :size="16"/></button>
                     <button type="button" class="icon-button barber-toggle-button" :class="{inactive:!b.active}" @click="toggleBarber(b)" :disabled="busy" :aria-label="(b.active?'Desactivar a ':'Activar a ')+b.name" :title="b.active?'Desactivar':'Activar'"><Power :size="16"/></button>
                     <button class="icon-button delete-button" type="button" @click="deleteBarber(b)" :disabled="busy" :aria-label="'Eliminar a '+b.name" title="Eliminar"><Trash2 :size="16"/></button>
                   </span>
@@ -1071,6 +1077,7 @@ onBeforeUnmount(() => {
         </a>
       </div>
     </footer>
+    <BarberAccount v-if="accountBarber" :barber="accountBarber" :api="api" @close="accountBarber=null" @saved="accountBarber=null;loadAdmin();notify('Acceso del barbero actualizado')"/>
     <div v-if="restrictionHistory" class="modal-backdrop" @click.self="restrictionHistory=null"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="restriction-history-title"><div class="modal-head"><h2 id="restriction-history-title">Historial de restricciones</h2><button class="icon-button" @click="restrictionHistory=null" aria-label="Cerrar"><X :size="19"/></button></div><p>{{restrictionHistory.name}}</p><div v-if="!restrictionHistory.items.length" class="quiet-empty">No hay restricciones registradas.</div><div v-else class="simple-list"><article v-for="r in restrictionHistory.items" :key="r.id" class="simple-row"><div><strong>{{r.released_at ? 'Levantada' : 'Vigente'}} · Cita #{{r.appointment_id}}</strong><p>{{r.reason}}</p><small>{{r.restricted_at}} · {{r.restricted_by_name || 'Usuario no disponible'}}</small><p v-if="r.released_at">Habilitada: {{r.released_at}} · {{r.released_by_name || 'Usuario no disponible'}}<br/>{{r.release_reason}}</p></div></article></div></section></div>
     <div v-if="showManual" class="modal-backdrop" @click.self="showManual=false" role="presentation"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="manual-title"><div class="modal-head"><h2 id="manual-title">Nueva reserva manual</h2><button class="icon-button" @click="showManual=false" aria-label="Cerrar"><X :size="19"/></button></div><form @submit.prevent="saveManual" class="manual-form"><label class="form-label">Barbero<select v-model="manual.barber_id" @change="loadManualSlots"><option v-for="b in activeBarbers" :key="b.id" :value="b.id">{{b.name}}</option></select></label><label class="form-label">Servicio<select v-model="manual.service_id" @change="loadManualSlots"><option v-for="s in services.filter(s=>s.active)" :key="s.id" :value="s.id">{{s.name}}</option></select></label><label class="form-label">Fecha<input type="date" :min="setup.today" :max="manualBookingMaxDate" v-model="manual.date" @change="loadManualSlots" required/></label><label class="form-label">Hora<select v-model="manual.time" required><option disabled value="">Selecciona horario</option><option v-for="t in manualSlots" :key="t">{{t}}</option></select></label><label class="form-label">Nombre del cliente<input v-model="manual.client_name" minlength="3" required placeholder="Nombre completo"/></label><label class="form-label">Celular<input v-model="manual.phone" required inputmode="numeric" placeholder="987654321"/></label><label class="form-label full">Notas (opcional)<input v-model="manual.notes" maxlength="1000" placeholder="Observaciones internas"/></label><p v-if="manualQuote" class="full manual-price-summary">Total: <strong>{{money(manualQuote.price_cents)}}</strong><span v-if="manualQuote.temporary"> · Tarifa temporal</span></p><button class="btn-main full" :disabled="busy||!manual.time||!manualQuote">{{busy?'Guardando…':'Crear cita'}} <ArrowRight :size="18"/></button></form></section></div>
   </div>

@@ -216,7 +216,7 @@ class AdminController extends Controller
 
     public function barbers(): JsonResponse
     {
-        return response()->json(['barbers' => Barber::withCount([
+        return response()->json(['barbers' => Barber::with('account:id,barber_id,email,barber_access_enabled')->withCount([
             'appointments as pending_appointments_count' => fn ($q) => $q->where('status', 'confirmed')->where('ends_at', '>', now()),
         ])->orderBy('sort_order')->orderBy('name')->get()]);
     }
@@ -275,6 +275,9 @@ class AdminController extends Controller
                 $barber = Barber::whereKey($barber->id)->lockForUpdate()->firstOrFail();
                 $oldPhoto = $barber->photo_path;
                 $barber->update($data);
+                if (array_key_exists('active', $data) && ! $barber->active) {
+                    $barber->account()->increment('barber_access_version');
+                }
                 return [$barber, $oldPhoto];
             }, 3);
         } catch (\Throwable $e) {
