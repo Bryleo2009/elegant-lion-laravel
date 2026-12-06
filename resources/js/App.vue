@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus } from 'lucide-vue-next'
+import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power } from 'lucide-vue-next'
 import ClientProfile from './ClientProfile.vue'
 import { normalizePhone, validateBookingContact } from './bookingValidation.js'
 import { appointmentDisplayState, sortAppointmentsForDisplay, timeKeyInZone, whatsappContactUrl } from './appointmentPresentation.js'
@@ -58,7 +58,6 @@ const barberPhotoInput = ref(null)
 const barberPhotoAccept = 'image/jpeg,image/png,image/webp'
 const barberPhotoPreview = ref('')
 const barberPhotoError = ref('')
-const barberPhotoDragging = ref(false)
 const barberPhotoUrl = computed(() => barberPhotoPreview.value || (!newBarber.value.remove_photo ? editingBarber.value?.photo_url : '') || '')
 const barberPhotoSize = computed(() => {
   const size = newBarber.value.photo?.size || 0
@@ -427,7 +426,6 @@ function resetBarberPhotoSelection() {
   clearBarberPhotoPreview()
   newBarber.value.photo = null
   barberPhotoError.value = ''
-  barberPhotoDragging.value = false
   if (barberPhotoInput.value) barberPhotoInput.value.value = ''
 }
 function resetBarberForm() {
@@ -455,15 +453,6 @@ function selectBarberPhoto(event) {
   chooseBarberPhoto(event.target.files?.[0])
   // Permite seleccionar de nuevo el mismo archivo; FormData utiliza el File guardado.
   event.target.value = ''
-}
-function dropBarberPhoto(event) {
-  barberPhotoDragging.value = false
-  if (busy.value) return
-  if (event.dataTransfer.files.length !== 1) {
-    barberPhotoError.value = 'Selecciona una sola fotografía.'
-    return
-  }
-  chooseBarberPhoto(event.dataTransfer.files[0])
 }
 function removeBarberPhoto() {
   const hadNewPhoto = !!newBarber.value.photo
@@ -918,9 +907,19 @@ onBeforeUnmount(() => {
             <template v-else-if="activeTab==='equipo'">
               <div class="panel-head"><div><span class="overline">PERSONAL</span><h2>Barberos</h2></div><span class="counter">{{barbers.length}} en total</span></div>
               <div class="simple-list">
-                <div v-for="b in barbers" :key="b.id" class="simple-row staff-row">
-                  <span class="staff-info"><span class="staff-avatar"><img v-if="b.photo_url" :src="b.photo_url" alt="" @error="b.photo_url=null"/><template v-else>{{b.name[0]}}</template></span><span><strong>{{b.name}}</strong><small>{{b.subtitle || 'Barbero'}}</small><small v-if="b.pending_appointments_count">{{b.pending_appointments_count}} citas pendientes</small></span></span>
-                  <span class="row-controls"><button class="icon-button" @click="editBarber(b)" :disabled="busy" aria-label="Editar barbero"><Pencil :size="16"/></button><button class="text-action" :class="{'danger-text':b.active}" @click="toggleBarber(b)" :disabled="busy">{{b.active?'Desactivar':'Activar'}}</button><button class="icon-button delete-button" type="button" @click="deleteBarber(b)" :disabled="busy" :aria-label="'Eliminar a '+b.name"><Trash2 :size="16"/></button></span>
+                <div v-for="b in barbers" :key="b.id" class="simple-row staff-row barber-directory-row">
+                  <span class="staff-info">
+                    <span class="staff-avatar"><img v-if="b.photo_url" :src="b.photo_url" alt="" @error="b.photo_url=null"/><template v-else>{{b.name[0]}}</template></span>
+                    <span class="barber-directory-copy">
+                      <strong>{{b.name}}</strong><small>{{b.subtitle || 'Barbero'}}</small>
+                      <small class="barber-directory-meta"><span class="barber-state" :class="{inactive:!b.active}"><span aria-hidden="true" class="barber-state-dot"></span>{{b.active?'Activo':'Inactivo'}}</span><span v-if="b.pending_appointments_count">{{b.pending_appointments_count}} {{b.pending_appointments_count===1?'cita pendiente':'citas pendientes'}}</span></small>
+                    </span>
+                  </span>
+                  <span class="row-controls barber-directory-actions">
+                    <button type="button" class="icon-button" @click="editBarber(b)" :disabled="busy" :aria-label="'Editar a '+b.name" title="Editar"><Pencil :size="16"/></button>
+                    <button type="button" class="icon-button barber-toggle-button" :class="{inactive:!b.active}" @click="toggleBarber(b)" :disabled="busy" :aria-label="(b.active?'Desactivar a ':'Activar a ')+b.name" :title="b.active?'Desactivar':'Activar'"><Power :size="16"/></button>
+                    <button class="icon-button delete-button" type="button" @click="deleteBarber(b)" :disabled="busy" :aria-label="'Eliminar a '+b.name" title="Eliminar"><Trash2 :size="16"/></button>
+                  </span>
                 </div>
                 <div v-if="!barbers.length" class="quiet-empty">Aún no hay barberos registrados.</div>
               </div>
@@ -928,35 +927,29 @@ onBeforeUnmount(() => {
               <section id="barber-editor" class="barber-editor">
                 <h3 class="subheading">{{editingBarber?'Editar barbero':'Agregar barbero'}}</h3>
                 <form class="barber-editor-form" @submit.prevent="saveBarber">
-                  <div class="barber-editor-photo photo-uploader">
-                    <div class="photo-uploader-heading"><strong>Foto del barbero</strong><small>Se mostrará en el portal de reservas.</small></div>
-                    <div class="photo-uploader-body">
-                      <div class="photo-preview">
+                  <div class="barber-editor-photo photo-uploader compact-photo-uploader">
+                    <div class="compact-photo-row">
+                      <div class="compact-photo-preview">
                         <span class="staff-avatar barber-editor-avatar">
-                          <img v-if="barberPhotoUrl" :src="barberPhotoUrl" alt="Vista previa de la fotografía" @error="barberPhotoFailed"/>
-                          <ImagePlus v-else :size="32" aria-hidden="true"/>
+                          <img v-if="barberPhotoUrl" :src="barberPhotoUrl" alt="Foto del barbero" @error="barberPhotoFailed"/>
+                          <ImagePlus v-else :size="24" aria-hidden="true"/>
                         </span>
-                        <small>Vista previa</small>
                       </div>
-                      <div class="photo-upload-content">
+                      <div class="compact-photo-copy">
+                        <strong>Foto del barbero</strong>
+                        <small v-if="newBarber.photo" class="compact-photo-selected">{{newBarber.photo.name}}</small>
+                        <small v-if="newBarber.photo">{{barberPhotoSize}} · Lista para guardar</small>
+                        <small v-else-if="newBarber.remove_photo">Se quitará al guardar.</small>
+                        <small v-else>JPG, PNG o WEBP · Máx. 3 MB</small>
+                      </div>
+                      <div class="compact-photo-actions">
                         <input ref="barberPhotoInput" type="file" :accept="barberPhotoAccept" hidden :disabled="busy" @change="selectBarberPhoto"/>
-                        <button type="button" class="photo-dropzone" :class="{'is-dragging':barberPhotoDragging,'has-photo':barberPhotoUrl}" :disabled="busy" @click="barberPhotoInput?.click()" @dragover.prevent="!busy && (barberPhotoDragging=true)" @dragleave="barberPhotoDragging=false" @drop.prevent="dropBarberPhoto">
-                          <span class="photo-upload-icon"><Upload :size="21" aria-hidden="true"/></span>
-                          <span class="photo-upload-copy">
-                            <strong>{{barberPhotoUrl?'Cambiar fotografía':'Seleccionar fotografía'}}</strong>
-                            <small>o arrastra y suelta una imagen aquí</small>
-                            <small class="photo-format-hint">JPG, PNG o WEBP · Hasta 3 MB</small>
-                          </span>
-                        </button>
-                        <div v-if="newBarber.photo" class="photo-file-details" role="status">
-                          <CheckCircle2 :size="17" aria-hidden="true"/><span><strong>{{newBarber.photo.name}}</strong><small>{{barberPhotoSize}} · Lista para guardar</small></span>
-                          <button type="button" class="photo-remove-action" :disabled="busy" @click="removeBarberPhoto"><X :size="15"/> Descartar</button>
-                        </div>
-                        <button v-else-if="barberPhotoUrl" type="button" class="photo-remove-action" :disabled="busy" @click="removeBarberPhoto"><Trash2 :size="15"/> Quitar foto</button>
-                        <button v-else-if="newBarber.remove_photo" type="button" class="text-action photo-restore-action" :disabled="busy" @click="restoreBarberPhoto">Restaurar foto actual</button>
-                        <p v-if="barberPhotoError" class="photo-upload-error" role="alert"><AlertCircle :size="15"/> {{barberPhotoError}}</p>
+                        <button type="button" class="icon-button compact-photo-upload" :disabled="busy" @click="barberPhotoInput?.click()" :aria-label="barberPhotoUrl?'Cambiar fotografía':'Subir fotografía'" :title="barberPhotoUrl?'Cambiar fotografía':'Subir fotografía'"><Upload :size="18"/></button>
+                        <button v-if="barberPhotoUrl" type="button" class="icon-button delete-button" :disabled="busy" @click="removeBarberPhoto" :aria-label="newBarber.photo?'Descartar foto seleccionada':'Quitar foto'" :title="newBarber.photo?'Descartar foto seleccionada':'Quitar foto'"><X :size="16"/></button>
+                        <button v-else-if="newBarber.remove_photo" type="button" class="icon-button" :disabled="busy" @click="restoreBarberPhoto" aria-label="Restaurar foto actual" title="Restaurar foto actual"><ArrowLeft :size="16"/></button>
                       </div>
                     </div>
+                    <p v-if="barberPhotoError" class="photo-upload-error" role="alert"><AlertCircle :size="15"/> {{barberPhotoError}}</p>
                   </div>
                   <label class="form-label">Nombre<input v-model="newBarber.name" required minlength="2" maxlength="100" placeholder="Nombre completo"/></label>
                   <label class="form-label">Descripción<input v-model="newBarber.subtitle" maxlength="120" placeholder="Especialista en degradados"/></label>

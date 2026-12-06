@@ -708,31 +708,46 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
 .profile-history-count { font-size:12px; }
 @media(max-width:560px) { .barber-editor-form { grid-template-columns:minmax(0,1fr); } .barber-editor-photo { padding:10px; } }
 
-/* Custom photo uploader for the barber editor. */
-.admin-page .photo-uploader { display:grid; gap:16px; padding:18px; background:#fff; border:1px solid #ddd4c8; border-radius:10px; }
-.photo-uploader-heading { display:grid; gap:3px; }
-.photo-uploader-heading strong { color:#302a22; font-size:14px; }
-.photo-uploader-heading small { color:#746c61; font-size:12px; }
-.photo-uploader-body { display:flex; align-items:center; gap:20px; min-width:0; }
-.photo-preview { display:grid; justify-items:center; gap:6px; flex:0 0 112px; }
-.admin-page .photo-preview .barber-editor-avatar { width:100px; height:100px; background:#f0e7d9; border:1px solid #d6c5ad; color:#93744b; }
-.photo-preview small { color:#746c61; font-size:11px; }
-.photo-upload-content { display:grid; gap:9px; flex:1; min-width:0; }
-.photo-dropzone { display:flex; align-items:center; gap:13px; width:100%; min-height:112px; padding:16px; border:1.5px dashed #c8b79e; border-radius:9px; background:#faf7f1; text-align:left; transition:background .18s,border-color .18s; }
-.photo-dropzone:hover:not(:disabled), .photo-dropzone.is-dragging { border-color:#99754b; background:#f2e8da; }
-.photo-upload-icon { flex:0 0 42px; width:42px; height:42px; display:grid; place-items:center; border-radius:10px; background:#e9ddcb; color:#79572e; }
-.photo-upload-copy { min-width:0; display:grid; gap:4px; }
-.photo-upload-copy strong { color:#745532; font-size:14px; font-weight:700; }
-.photo-upload-copy small { color:#6c6459; font-size:12px; }
-.photo-upload-copy .photo-format-hint { font-size:11px; color:#746c61; }
-.photo-file-details { display:flex; align-items:center; gap:9px; min-width:0; background:#edf4ed; color:#356844; padding:10px 12px; border:1px solid #c9decf; border-radius:8px; }
-.photo-file-details > svg { flex:none; }
-.photo-file-details > span { flex:1; min-width:0; display:grid; gap:2px; }
-.photo-file-details strong { overflow-wrap:anywhere; font-size:12px; }
-.photo-file-details small { font-size:11px; }
-.photo-remove-action { display:inline-flex; align-items:center; justify-content:flex-start; justify-self:start; gap:6px; color:#923b33; font-weight:600; font-size:12px; padding:6px 8px; border-radius:6px; }
-.photo-remove-action:hover:not(:disabled) { background:#fae9e7; }
-.photo-restore-action { justify-self:start; }
+/* Compact barber directory and photo control. */
+.admin-page .barber-directory-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; padding-block:13px; }
+.barber-directory-row .staff-info { min-width:0; gap:10px; }
+.barber-directory-copy { min-width:0; }
+.barber-directory-copy strong, .barber-directory-copy small { overflow-wrap:anywhere; }
+.barber-directory-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; font-size:11px; }
+.barber-state { display:inline-flex; align-items:center; gap:4px; font-weight:600; color:#356844; }
+.barber-state.inactive { color:#746c61; }
+.barber-state-dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+.admin-page .barber-directory-actions { flex-wrap:nowrap; gap:6px; }
+.admin-page .barber-directory-actions .icon-button, .admin-page .compact-photo-actions .icon-button { width:38px; height:38px; min-width:38px; padding:0; display:grid; place-items:center; border-radius:7px; }
+.admin-page .barber-toggle-button { color:#745532; }
+.admin-page .barber-toggle-button.inactive { color:#356844; }
+.admin-page .compact-photo-uploader { display:grid; gap:8px; padding:12px; background:#f8f5ef; border:1px solid #ddd4c8; border-radius:8px; }
+.compact-photo-row { display:flex; align-items:center; gap:12px; min-width:0; }
+.compact-photo-preview { flex:none; }
+.admin-page .compact-photo-preview .barber-editor-avatar { width:54px; height:54px; background:#ece2d3; border:1px solid #d6c5ad; color:#93744b; }
+.compact-photo-copy { flex:1; min-width:0; display:grid; gap:3px; }
+.compact-photo-copy strong { color:#302a22; font-size:13px; }
+.compact-photo-copy small { color:#746c61; font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+.compact-photo-copy .compact-photo-selected { color:#356844; font-weight:600; }
+.compact-photo-actions { display:flex; flex:none; gap:5px; align-items:center; }
+.admin-page .compact-photo-actions .compact-photo-upload { color:#745532; border-color:#d2c0a5; background:#f2e9dc; }
 .photo-upload-error { display:flex; align-items:flex-start; gap:6px; color:#923b33; font-size:12px; }
 .photo-upload-error svg { flex:none; }
-@media(max-width:560px) { .admin-page .photo-uploader { padding:14px; } .photo-uploader-body { flex-direction:column; align-items:stretch; gap:12px; } .photo-preview { flex-basis:auto; } .photo-dropzone { min-height:96px; padding:12px; } .photo-file-details { flex-wrap:wrap; } }
+@media(max-width:560px) {
+  .admin-page .barber-directory-row { gap:8px; }
+  .barber-directory-row .staff-info { gap:8px; }
+  .barber-directory-row .staff-avatar { width:36px; height:36px; flex-basis:36px; }
+  .admin-page .barber-directory-actions { gap:3px; }
+  .admin-page .barber-directory-actions .icon-button, .admin-page .compact-photo-actions .icon-button { width:44px; height:44px; min-width:44px; background:transparent; border-color:transparent; }
+  .admin-page .compact-photo-actions .compact-photo-upload { border-color:#d2c0a5; background:#f2e9dc; }
+  .admin-page .compact-photo-uploader { padding:10px; }
+  .compact-photo-row { gap:9px; }
+  .admin-page .compact-photo-preview .barber-editor-avatar { width:46px; height:46px; }
+  .compact-photo-actions { gap:2px; }
+}
+@media(max-width:350px) {
+  .admin-page .barber-directory-row { grid-template-columns:minmax(0,1fr); }
+  .admin-page .barber-directory-actions { justify-content:flex-end; }
+  .compact-photo-row { flex-wrap:wrap; }
+  .compact-photo-actions { margin-left:auto; }
+}
