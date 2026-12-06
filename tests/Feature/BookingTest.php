@@ -49,6 +49,105 @@ class BookingTest extends TestCase
         ];
     }
 
+    public function test_scheduled_announcements_are_visible_only_during_enabled_dates(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-24 10:00:00', config('app.timezone')));
+        $admin = User::create(['name'=>'Owner','email'=>'settings@example.test','password'=>bcrypt('long-password'),'is_admin'=>true]);
+        $data = ['title'=>'Festividades','message'=>'Horario especial','type'=>'warning','starts_on'=>'2026-12-24','ends_on'=>'2026-12-25','active'=>true];
+        $this->postJson('/api/admin/announcements',$data)->assertUnauthorized();
+        $id = $this->actingAs($admin)->postJson('/api/admin/announcements',$data)->assertOk()->json('item.id');
+        $this->getJson('/api/public/announcements')->assertJsonCount(1,'announcements')->assertJsonPath('announcements.0.id',$id);
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-25 23:59:00',config('app.timezone')));
+        $this->getJson('/api/public/announcements')->assertJsonCount(1,'announcements');
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-26 00:00:00',config('app.timezone')));
+        $this->getJson('/api/public/announcements')->assertJsonCount(0,'announcements');
+        $this->travelBack();
+    }
+
+    public function test_temporary_prices_follow_appointment_date_and_are_preserved(): void
+    {
+        [$barber,$service] = $this->setupCatalog();
+        $booking = $this->bookingData($barber,$service);
+        $admin = User::create(['name'=>'Owner','email'=>'prices@example.test','password'=>bcrypt('long-password'),'is_admin'=>true]);
+        $rule = ['service_id'=>$service->id,'price_cents'=>5500,'starts_on'=>$booking['date'],'ends_on'=>$booking['date'],'active'=>true];
+        $this->postJson('/api/admin/temporary-prices',$rule)->assertUnauthorized();
+        $id = $this->actingAs($admin)->postJson('/api/admin/temporary-prices',$rule)->assertOk()->json('item.id');
+        $this->postJson('/api/admin/temporary-prices',$rule)->assertUnprocessable();
+        $this->getJson('/api/public/availability?'.http_build_query(['barber_id'=>$barber->id,'service_id'=>$service->id,'date'=>$booking['date']]))
+            ->assertOk()->assertJsonPath('quote.price_cents',5500);
+        $this->postJson('/api/bookings',$booking+['expected_price_cents'=>1])->assertStatus(409)->assertJsonPath('code','BOOKING_PRICE_CHANGED');
+        $appointment = $this->postJson('/api/bookings',$booking+['expected_price_cents'=>5500])->assertCreated()->assertJsonPath('appointment.price_cents',5500)->json('appointment.id');
+        $this->deleteJson('/api/admin/temporary-prices/'.$id)->assertOk();
+        $this->assertDatabaseHas('appointments',['id'=>$appointment,'price_cents'=>5500]);
+        $this->getJson('/api/public/availability?'.http_build_query(['barber_id'=>$barber->id,'service_id'=>$service->id,'date'=>$booking['date']]))
+            ->assertJsonPath('quote.price_cents',$service->price_cents);
+    }
+
+    public function test_cancelled_appointment_allows_optional_booking_restriction(): void
+    {
+        [$barber, $service] = $this->setupCatalog();
+        $data = $this->bookingData($barber, $service);
+        $appointmentId = $this->postJson('/api/bookings', $data)->assertCreated()->json('appointment.id');
+        $client = Appointment::findOrFail($appointmentId)->client;
+        $admin = User::create(['name' => 'Admin', 'email' => 'cancellation-restriction@example.test', 'password' => bcrypt('test-password'), 'is_admin' => true]);
+        $endpoint = "/api/admin/clients/{$client->id}/booking-restriction";
+
+        $this->actingAs($admin)->patchJson("/api/admin/appointments/{$appointmentId}/status", ['status' => 'cancelled'])->assertOk();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => false]);
+        $this->assertDatabaseCount('client_booking_restrictions', 0);
+        $this->getJson('/api/admin/clients?search='.$client->phone)->assertOk()
+            ->assertJsonPath('clients.0.last_restrictable_appointment_id', $appointmentId)
+            ->assertJsonPath('clients.0.cancellations', 1)
+            ->assertJsonPath('clients.0.no_shows', 0);
+
+        $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertOk();
+        $this->assertDatabaseHas('client_booking_restrictions', [
+            'client_id' => $client->id, 'appointment_id' => $appointmentId, 'reason' => 'Cancelación de una reserva.',
+        ]);
+        $next = $this->bookingData($barber, $service);
+        $this->postJson('/api/bookings', $next)->assertForbidden()->assertJsonPath('code', 'BOOKING_RESTRICTED');
+        $this->postJson('/api/admin/appointments', $next)->assertCreated();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => true]);
+        $this->deleteJson($endpoint)->assertOk();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => false]);
+    }
+
+    public function test_no_show_restriction_blocks_web_but_allows_manual_until_released(): void
+    {
+        [$barber, $service] = $this->setupCatalog();
+        $data = $this->bookingData($barber, $service);
+        $appointmentId = $this->postJson('/api/bookings', $data)->assertCreated()->json('appointment.id');
+        $appointment = Appointment::findOrFail($appointmentId);
+        $client = $appointment->client;
+        $admin = User::create(['name' => 'Admin', 'email' => 'restriction@example.test', 'password' => bcrypt('test-password'), 'is_admin' => true]);
+        $endpoint = "/api/admin/clients/{$client->id}/booking-restriction";
+        $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertUnauthorized();
+        $this->actingAs($admin)->postJson($endpoint, ['appointment_id' => $appointmentId])->assertStatus(409);
+        $this->travelTo($appointment->starts_at->copy()->addMinutes(1));
+        $this->patchJson("/api/admin/appointments/{$appointmentId}/status", ['status' => 'no_show'])->assertOk();
+        $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertOk();
+        $this->postJson($endpoint, ['appointment_id' => $appointmentId])->assertOk();
+        $this->assertDatabaseCount('client_booking_restrictions', 1);
+        $this->getJson($endpoint)->assertOk()->assertJsonCount(1, 'restrictions')->assertJsonPath('restrictions.0.appointment_id', $appointmentId);
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => true]);
+        $this->getJson('/api/public/client-lookup?phone='.$data['phone'])
+            ->assertExactJson(['exists' => true, 'restricted' => true]);
+        $next = $this->bookingData($barber, $service);
+        $this->postJson('/api/bookings', $next)->assertForbidden()->assertJsonPath('code', 'BOOKING_RESTRICTED');
+        $this->assertDatabaseCount('appointments', 1);
+        $this->postJson('/api/admin/appointments', $next)->assertCreated();
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => true]);
+        $this->deleteJson($endpoint)->assertOk();
+        $this->assertDatabaseHas('client_booking_restrictions', ['client_id' => $client->id, 'released_by' => $admin->id]);
+        $this->assertDatabaseHas('clients', ['id' => $client->id, 'booking_restricted' => false]);
+        [$date, $first, $second] = $this->findAvailable($barber, $service);
+        $next['date'] = $date;
+        $next['time'] = $second;
+        $next['idempotency_key'] = (string) Str::uuid();
+        $this->postJson('/api/bookings', $next)->assertCreated();
+        $this->travelBack();
+    }
+
     public function test_lookup_detects_existing_client_without_exposing_personal_data(): void
     {
         Client::create(['name' => 'María Rodríguez', 'phone' => '987654321', 'active' => true]);
@@ -387,27 +486,59 @@ class BookingTest extends TestCase
         $this->assertDatabaseCount('time_offs', 0);
     }
 
-    public function test_barber_with_a_booking_cannot_be_deleted_even_if_inactive(): void
+    public function test_barber_deletion_preserves_appointment_history_and_requires_pending_confirmation(): void
     {
         [$barber, $service] = $this->setupCatalog();
+        $originalName = $barber->name;
         $appointment = app(BookingService::class)->book($this->bookingData($barber, $service));
         $admin = User::create([
             'name' => 'Owner', 'email' => 'keep-history@example.test',
             'password' => 'a-long-password-for-tests', 'is_admin' => true,
         ]);
-
-        $barber->update(['active' => false]);
+        $barber->update(['name' => 'Nombre cambiado', 'active' => false]);
         $this->actingAs($admin)->deleteJson("/api/admin/barbers/{$barber->id}")
-            ->assertStatus(409);
-        $this->assertDatabaseHas('barbers', ['id' => $barber->id, 'active' => 0]);
-        $this->assertDatabaseHas('appointments', ['id' => $appointment->id]);
+            ->assertStatus(409)->assertJsonPath('code', 'BARBER_PENDING_APPOINTMENTS');
+        $this->assertDatabaseHas('barbers', ['id' => $barber->id]);
+        $this->deleteJson("/api/admin/barbers/{$barber->id}", ['cancel_pending' => true])
+            ->assertOk()->assertJsonPath('cancelled', 1);
+        $this->assertDatabaseMissing('barbers', ['id' => $barber->id]);
+        $this->assertDatabaseHas('appointments', ['id' => $appointment->id, 'barber_id' => null,
+            'barber_original_id' => $barber->id, 'barber_name' => $originalName, 'status' => 'cancelled']);
+        $this->assertDatabaseHas('appointment_events', ['appointment_id' => $appointment->id, 'to_status' => 'cancelled']);
+        $this->assertDatabaseMissing('appointment_slots', ['appointment_id' => $appointment->id]);
+        $this->getJson('/api/admin/appointments?date='.$appointment->starts_at->format('Y-m-d'))
+            ->assertOk()->assertJsonPath('appointments.0.barber_name', $originalName);
+    }
 
-        // Ni siquiera una reserva cancelada puede perder su relación histórica.
-        $this->patchJson("/api/admin/appointments/{$appointment->id}/status", [
-            'status' => 'cancelled',
-        ])->assertOk();
-        $this->deleteJson("/api/admin/barbers/{$barber->id}")->assertStatus(409);
-        $this->assertDatabaseHas('appointments', ['id' => $appointment->id]);
+    public function test_admin_can_delete_barber_with_completed_history(): void
+    {
+        [$barber, $service] = $this->setupCatalog();
+        $appointment = app(BookingService::class)->book($this->bookingData($barber, $service));
+        $admin = User::create(['name' => 'Owner', 'email' => 'history-delete@example.test',
+            'password' => 'a-long-password-for-tests', 'is_admin' => true]);
+        $this->travelTo($appointment->ends_at->copy()->addMinute());
+        $this->actingAs($admin)->deleteJson("/api/admin/barbers/{$barber->id}")->assertOk();
+        $this->assertDatabaseHas('appointments', ['id' => $appointment->id, 'status' => 'completed',
+            'barber_id' => null, 'barber_original_id' => $barber->id, 'barber_name' => $barber->name]);
+        $this->travelBack();
+    }
+
+    public function test_admin_can_upload_update_and_remove_barber_photo(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $admin = User::create(['name' => 'Owner', 'email' => 'photo-admin@example.test',
+            'password' => 'a-long-password-for-tests', 'is_admin' => true]);
+        $file = \Illuminate\Http\UploadedFile::fake()->image('barber.jpg', 100, 100);
+        $result = $this->actingAs($admin)->post('/api/admin/barbers', [
+            'name' => 'Luis Pérez', 'subtitle' => 'Cortes clásicos', 'photo' => $file,
+        ], ['Accept' => 'application/json'])->assertCreated();
+        $barber = Barber::findOrFail($result->json('barber.id'));
+        \Illuminate\Support\Facades\Storage::disk('local')->assertExists($barber->photo_path);
+        $url = $result->json('barber.photo_url');
+        $this->get($url)->assertOk();
+        $this->patchJson("/api/admin/barbers/{$barber->id}", ['subtitle' => 'Especialista', 'remove_photo' => true])
+            ->assertOk()->assertJsonPath('barber.subtitle', 'Especialista')->assertJsonPath('barber.photo_url', null);
+        \Illuminate\Support\Facades\Storage::disk('local')->assertMissing($barber->photo_path);
     }
 
     public function test_non_admin_cannot_delete_barber(): void

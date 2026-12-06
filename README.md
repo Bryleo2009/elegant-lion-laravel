@@ -121,3 +121,23 @@ resources/css/app.css                           Tema oscuro
 public/logo.png                                 Logo compartido por el cliente
 tests/Feature/BookingTest.php                   Tests de negocio
 ```
+
+## Restricción de reservas por inasistencia
+
+Desde Agenda, registra primero «No asistió» o «Cancelar» y luego «Restringir reservas». Cancelar o registrar una inasistencia no restringe al cliente automáticamente; el administrador decide. El historial distingue la cancelación de la inasistencia. La restricción es global, indefinida y no cancela reservas existentes. Desde Clientes se puede asignar una cita manual o habilitar nuevamente las reservas online. Las reservas manuales no levantan la restricción. Se conserva el historial de restricciones y levantamientos, con usuario, fecha y motivo. La API pública devuelve HTTP 403 con código BOOKING_RESTRICTED cuando corresponde.
+
+Configurar el contacto central de WhatsApp con `BOOKING_CONTACT_WHATSAPP=51993819799` en .env (código de país sin + ni espacios); ejecutar `php artisan config:cache` al cambiarlo. Desplegar con `php artisan migrate --force` y reconstruir los recursos con `npm ci && npm run build`.
+
+## Perfil del cliente (verificación limitada por historial)
+
+Ruta pública `/perfil`. Una pregunta aleatoria con cuatro alternativas, sin cuenta ni OTP. Disponible para cualquier cliente registrado y activo, tenga o no citas. Se usa el nombre registrado incluso si no existe historial; si no hay citas atendidas pero sí reservas se usan preguntas relativas a la última reserva registrada. Nombres alternativos sintéticos, preguntas de barbero y servicio solo si hay suficientes opciones. El desafío vence a los 5 minutos, se consume con una respuesta y no cambia al recargar. Se permiten hasta dos desafíos por celular y veinte por IP cada 24 horas; abandonar un desafío también cuenta. Un número inexistente o inactivo recibe un aviso genérico de contacto; si el límite se agota se informa del exceso de intentos. El perfil muestra el nombre registrado y permite modificar únicamente ese nombre desde una sesión válida. No devuelve celular ni notas internas, ni permite modificar o cancelar citas. La cookie HttpOnly de perfil es independiente del administrador y vence a las 24 horas; el cierre de sesión revoca el token en la base.
+
+**Límite de seguridad:** una pregunta de cuatro alternativas tiene probabilidad de acierto aleatorio del 25% por intento; el nombre real entre las opciones revela información. No equivale a verificar la titularidad del teléfono. No incorporar operaciones sensibles sin una verificación más fuerte. Las IP compartidas pueden agotar el límite; contactar por WhatsApp cuando corresponda. Usar HTTPS en producción, ejecutar migraciones y configurar el scheduler para limpieza de verificaciones.
+
+## Fotos de barberos y conservación de historial
+
+El panel permite editar nombre, descripción y foto (JPG, PNG o WEBP, máximo 3 MB). Las fotos se guardan en storage/app/barber-photos y se sirven desde la API, sin requerir storage:link. Incluir esta carpeta en los backups. Las reservas guardan barber_original_id y barber_name al crearse; la migración rellena los registros anteriores con el nombre disponible en ese momento. barber_id conserva integridad referencial mientras existe el barbero y queda NULL al eliminarlo. Se conservan las citas y los eventos; se eliminan los horarios, ausencias y slots del barbero. Las citas pendientes o en curso requieren confirmación explícita de cancelación; no se envían avisos automáticamente. El perfil muestra cinco reservas por página con total y navegación. Hacer respaldo antes de migrar; no es posible revertir la migración si existen citas de barberos eliminados.
+
+## Avisos y precios temporales
+
+Administración > Avisos: título, mensaje, tipo, estado habilitado y rango de fechas inclusivo, según America/Lima (configuración app.timezone). El portal de reservas y el perfil consultan los avisos al entrar y cada minuto. Administración > Precios: importe fijo por servicio y día o rango inclusivo, sin cruces activos para el mismo servicio. El precio se cotiza para la fecha de la cita y se valida de nuevo al confirmar (también en reservas manuales). Una cotización desactualizada devuelve 409 BOOKING_PRICE_CHANGED. El importe acordado se guarda en appointments.price_cents y no cambia al editar o eliminar una regla. Para reservas anteriores a la migración, el importe histórico queda NULL porque no se conoce con certeza. Ejecutar php artisan migrate y npm run build.

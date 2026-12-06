@@ -29,7 +29,7 @@ class AppointmentCompletionService
                 foreach ($pending as $item) {
                     $completed += DB::transaction(function () use ($item, $cutoff) {
                         // Orden consistente con la confirmación y los cambios manuales.
-                        Barber::whereKey($item->barber_id)->lockForUpdate()->firstOrFail();
+                        if ($item->barber_id) Barber::whereKey($item->barber_id)->lockForUpdate()->first();
                         $appointment = Appointment::whereKey($item->id)->lockForUpdate()->first();
 
                         if (! $appointment || $appointment->status !== 'confirmed'
