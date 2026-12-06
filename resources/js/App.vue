@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi } from 'lucide-vue-next'
+import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus } from 'lucide-vue-next'
 import ClientProfile from './ClientProfile.vue'
 import { normalizePhone, validateBookingContact } from './bookingValidation.js'
 import { appointmentDisplayState, sortAppointmentsForDisplay, timeKeyInZone, whatsappContactUrl } from './appointmentPresentation.js'
@@ -56,6 +56,14 @@ const newBarber = ref({name: '', subtitle: '', photo: null})
 const editingBarber = ref(null)
 const barberPhotoInput = ref(null)
 const barberPhotoAccept = 'image/jpeg,image/png,image/webp'
+const barberPhotoPreview = ref('')
+const barberPhotoError = ref('')
+const barberPhotoDragging = ref(false)
+const barberPhotoUrl = computed(() => barberPhotoPreview.value || (!newBarber.value.remove_photo ? editingBarber.value?.photo_url : '') || '')
+const barberPhotoSize = computed(() => {
+  const size = newBarber.value.photo?.size || 0
+  return size >= 1024 * 1024 ? (size / (1024 * 1024)).toFixed(1) + ' MB' : Math.max(1, Math.round(size / 1024)) + ' KB'
+})
 const newService = ref({name: '', duration_minutes: 30, price: ''})
 const scheduleBarber = ref(null)
 const rules = ref([])
@@ -411,14 +419,67 @@ async function toggleClient(c) {
   try { await api(`/api/admin/clients/${c.id}`, {method:'PATCH',body:{active:!c.active}}); notify('Cliente actualizado'); await loadClients() }
   catch(e) { fail(e) }
 }
-function resetBarberForm() {
-  editingBarber.value = null
-  newBarber.value = {name:'',subtitle:'',photo:null,remove_photo:false}
+function clearBarberPhotoPreview() {
+  if (barberPhotoPreview.value) URL.revokeObjectURL(barberPhotoPreview.value)
+  barberPhotoPreview.value = ''
+}
+function resetBarberPhotoSelection() {
+  clearBarberPhotoPreview()
+  newBarber.value.photo = null
+  barberPhotoError.value = ''
+  barberPhotoDragging.value = false
   if (barberPhotoInput.value) barberPhotoInput.value.value = ''
 }
+function resetBarberForm() {
+  resetBarberPhotoSelection()
+  editingBarber.value = null
+  newBarber.value = {name:'',subtitle:'',photo:null,remove_photo:false}
+}
+function chooseBarberPhoto(file) {
+  if (!file || busy.value) return
+  barberPhotoError.value = ''
+  if (!barberPhotoAccept.split(',').includes(file.type)) {
+    barberPhotoError.value = 'Selecciona una imagen JPG, PNG o WEBP.'
+    return
+  }
+  if (file.size === 0 || file.size > 3 * 1024 * 1024) {
+    barberPhotoError.value = 'La imagen debe tener un tamaño de hasta 3 MB.'
+    return
+  }
+  clearBarberPhotoPreview()
+  barberPhotoPreview.value = URL.createObjectURL(file)
+  newBarber.value.photo = file
+  newBarber.value.remove_photo = false
+}
 function selectBarberPhoto(event) {
-  newBarber.value.photo = event.target.files?.[0] || null
-  if (newBarber.value.photo) newBarber.value.remove_photo = false
+  chooseBarberPhoto(event.target.files?.[0])
+  // Permite seleccionar de nuevo el mismo archivo; FormData utiliza el File guardado.
+  event.target.value = ''
+}
+function dropBarberPhoto(event) {
+  barberPhotoDragging.value = false
+  if (busy.value) return
+  if (event.dataTransfer.files.length !== 1) {
+    barberPhotoError.value = 'Selecciona una sola fotografía.'
+    return
+  }
+  chooseBarberPhoto(event.dataTransfer.files[0])
+}
+function removeBarberPhoto() {
+  const hadNewPhoto = !!newBarber.value.photo
+  resetBarberPhotoSelection()
+  // Descartar una foto nueva recupera la foto ya guardada, si existe.
+  if (!hadNewPhoto) newBarber.value.remove_photo = !!editingBarber.value?.photo_url
+}
+function restoreBarberPhoto() {
+  resetBarberPhotoSelection()
+  newBarber.value.remove_photo = false
+}
+function barberPhotoFailed() {
+  if (newBarber.value.photo) {
+    resetBarberPhotoSelection()
+    barberPhotoError.value = 'No se pudo previsualizar esta imagen. Selecciona otra.'
+  } else if (editingBarber.value) editingBarber.value = {...editingBarber.value, photo_url: null}
 }
 async function saveBarber() {
   if (busy.value) return
@@ -438,6 +499,7 @@ async function saveBarber() {
   } catch(e) { fail(e) } finally { busy.value = false }
 }
 function editBarber(b) {
+  resetBarberPhotoSelection()
   editingBarber.value = b
   newBarber.value = {name:b.name, subtitle:b.subtitle || '', photo:null, remove_photo:false}
   if (barberPhotoInput.value) barberPhotoInput.value.value = ''
@@ -581,6 +643,7 @@ onMounted(async () => {
 function captureInstallPrompt(event) { event.preventDefault(); installPrompt.value = event; canInstallApp.value = true }
 function clearInstallPrompt() { installPrompt.value = null; canInstallApp.value = false }
 onBeforeUnmount(() => {
+  clearBarberPhotoPreview()
   if (adminClock) window.clearInterval(adminClock)
   window.removeEventListener('beforeinstallprompt', captureInstallPrompt)
   window.removeEventListener('appinstalled', clearInstallPrompt)
@@ -865,10 +928,35 @@ onBeforeUnmount(() => {
               <section id="barber-editor" class="barber-editor">
                 <h3 class="subheading">{{editingBarber?'Editar barbero':'Agregar barbero'}}</h3>
                 <form class="barber-editor-form" @submit.prevent="saveBarber">
-                  <div class="barber-editor-photo">
-                    <span class="staff-avatar barber-editor-avatar"><img v-if="editingBarber?.photo_url && !newBarber.remove_photo" :src="editingBarber.photo_url" alt="Foto actual"/><template v-else>{{newBarber.name.trim().charAt(0).toUpperCase() || 'B'}}</template></span>
-                    <label class="form-label">Foto del barbero<input ref="barberPhotoInput" type="file" :accept="barberPhotoAccept" @change="selectBarberPhoto"/><small>JPG, PNG o WEBP · máximo 3 MB.</small></label>
-                    <button v-if="editingBarber?.photo_url && !newBarber.remove_photo" class="text-action danger-text" type="button" @click="newBarber.remove_photo=true;newBarber.photo=null;if(barberPhotoInput)barberPhotoInput.value=''">Quitar foto</button>
+                  <div class="barber-editor-photo photo-uploader">
+                    <div class="photo-uploader-heading"><strong>Foto del barbero</strong><small>Se mostrará en el portal de reservas.</small></div>
+                    <div class="photo-uploader-body">
+                      <div class="photo-preview">
+                        <span class="staff-avatar barber-editor-avatar">
+                          <img v-if="barberPhotoUrl" :src="barberPhotoUrl" alt="Vista previa de la fotografía" @error="barberPhotoFailed"/>
+                          <ImagePlus v-else :size="32" aria-hidden="true"/>
+                        </span>
+                        <small>Vista previa</small>
+                      </div>
+                      <div class="photo-upload-content">
+                        <input ref="barberPhotoInput" type="file" :accept="barberPhotoAccept" hidden :disabled="busy" @change="selectBarberPhoto"/>
+                        <button type="button" class="photo-dropzone" :class="{'is-dragging':barberPhotoDragging,'has-photo':barberPhotoUrl}" :disabled="busy" @click="barberPhotoInput?.click()" @dragover.prevent="!busy && (barberPhotoDragging=true)" @dragleave="barberPhotoDragging=false" @drop.prevent="dropBarberPhoto">
+                          <span class="photo-upload-icon"><Upload :size="21" aria-hidden="true"/></span>
+                          <span class="photo-upload-copy">
+                            <strong>{{barberPhotoUrl?'Cambiar fotografía':'Seleccionar fotografía'}}</strong>
+                            <small>o arrastra y suelta una imagen aquí</small>
+                            <small class="photo-format-hint">JPG, PNG o WEBP · Hasta 3 MB</small>
+                          </span>
+                        </button>
+                        <div v-if="newBarber.photo" class="photo-file-details" role="status">
+                          <CheckCircle2 :size="17" aria-hidden="true"/><span><strong>{{newBarber.photo.name}}</strong><small>{{barberPhotoSize}} · Lista para guardar</small></span>
+                          <button type="button" class="photo-remove-action" :disabled="busy" @click="removeBarberPhoto"><X :size="15"/> Descartar</button>
+                        </div>
+                        <button v-else-if="barberPhotoUrl" type="button" class="photo-remove-action" :disabled="busy" @click="removeBarberPhoto"><Trash2 :size="15"/> Quitar foto</button>
+                        <button v-else-if="newBarber.remove_photo" type="button" class="text-action photo-restore-action" :disabled="busy" @click="restoreBarberPhoto">Restaurar foto actual</button>
+                        <p v-if="barberPhotoError" class="photo-upload-error" role="alert"><AlertCircle :size="15"/> {{barberPhotoError}}</p>
+                      </div>
+                    </div>
                   </div>
                   <label class="form-label">Nombre<input v-model="newBarber.name" required minlength="2" maxlength="100" placeholder="Nombre completo"/></label>
                   <label class="form-label">Descripción<input v-model="newBarber.subtitle" maxlength="120" placeholder="Especialista en degradados"/></label>
