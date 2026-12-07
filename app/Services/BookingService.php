@@ -11,9 +11,6 @@ use App\Models\WorkSchedule;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
-
-class BookingConflict extends RuntimeException {}
 
 class BookingService
 {
