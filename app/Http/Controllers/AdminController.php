@@ -11,40 +11,22 @@ use App\Models\WorkSchedule;
 use App\Services\AppointmentCompletionService;
 use App\Services\BookingConflict;
 use App\Services\BookingService;
+use App\Services\BookingPriceChanged;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
-    public function login(Request $request): JsonResponse
-    {
-        $data = $request->validate(['email' => ['required','email'], 'password' => ['required','string']]);
-        if (! Auth::attempt($data)) throw ValidationException::withMessages(['email' => 'Credenciales incorrectas.']);
-        if (! $request->user()?->is_admin) {
-            Auth::logout();
-            throw ValidationException::withMessages(['email' => 'No tienes permisos de administración.']);
-        }
-        $request->session()->regenerate();
-        return response()->json(['user' => $request->user()->only(['id','name','email'])]);
-    }
-
-    public function logout(Request $request): JsonResponse
-    {
-        Auth::logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-        return response()->json(['ok' => true, 'csrf_token' => csrf_token()]);
-    }
-
     public function session(Request $request): JsonResponse
     {
         return response()->json([
             'user' => $request->user()?->is_admin ? $request->user()->only(['id','name','email']) : null,
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function overview(Request $request, AppointmentCompletionService $completion): JsonResponse
@@ -55,7 +37,7 @@ class AdminController extends Controller
             'barber_id' => ['sometimes', 'required', 'integer', 'exists:barbers,id'],
         ]);
         $day = $filters['date'] ?? now()->toDateString();
-        $query = Appointment::with(['client:id,name,phone','barber:id,name','service:id,name,duration_minutes,price_cents'])
+        $query = Appointment::with(['client:id,name,phone,booking_restricted','barber:id,name','service:id,name,duration_minutes,price_cents'])
             ->whereDate('starts_at', $day);
         if (isset($filters['barber_id'])) {
             $query->where('barber_id', $filters['barber_id']);
@@ -95,10 +77,13 @@ class AdminController extends Controller
             'client_name' => ['required', 'string', 'min:3', 'max:120'],
             'phone' => ['required', 'regex:/^9[0-9]{8}$/'],
             'idempotency_key' => ['required', 'uuid'],
+            'expected_price_cents' => ['sometimes', 'required', 'integer', 'min:0'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
         try {
             return response()->json(['appointment' => $booking->book($data, 'admin', $request->user()->id)], 201);
+        } catch (BookingPriceChanged $e) {
+            return response()->json(['code' => 'BOOKING_PRICE_CHANGED', 'message' => $e->getMessage()], 409);
         } catch (BookingConflict $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }
@@ -116,7 +101,13 @@ class AdminController extends Controller
 
     public function clients(Request $request): JsonResponse
     {
-        $query = Client::query()->withCount(['appointments as visits' => fn ($q) => $q->where('status', 'completed')]);
+        $query = Client::query()->withCount([
+            'appointments as visits' => fn ($q) => $q->where('status', 'completed'),
+            'appointments as no_shows' => fn ($q) => $q->where('status', 'no_show'),
+            'appointments as cancellations' => fn ($q) => $q->where('status', 'cancelled'),
+        ])->addSelect(['last_restrictable_appointment_id' => Appointment::select('id')
+            ->whereColumn('client_id', 'clients.id')->whereIn('status', ['no_show', 'cancelled'])
+            ->latest('starts_at')->orderByDesc('id')->limit(1)]);
         if ($search = trim((string) $request->input('search', ''))) {
             $query->where(fn ($q) => $q->where('name', 'like', "%$search%")
                 ->orWhere('phone', 'like', "%$search%"));
@@ -147,53 +138,200 @@ class AdminController extends Controller
         return response()->json(['client' => $client]);
     }
 
-    public function barbers(): JsonResponse { return response()->json(['barbers' => Barber::orderBy('sort_order')->orderBy('name')->get()]); }
+    public function bookingRestrictionHistory(Client $client): JsonResponse
+    {
+        return response()->json(['restrictions' => DB::table('client_booking_restrictions as r')
+            ->leftJoin('users as restricted_user', 'restricted_user.id', '=', 'r.restricted_by')
+            ->leftJoin('users as released_user', 'released_user.id', '=', 'r.released_by')
+            ->where('r.client_id', $client->id)
+            ->orderByDesc('r.id')
+            ->get(['r.id', 'r.appointment_id', 'r.reason', 'r.restricted_at', 'r.released_at',
+                'r.release_reason', 'restricted_user.name as restricted_by_name', 'released_user.name as released_by_name'])]);
+    }
+
+    public function restrictBooking(Request $request, Client $client): JsonResponse
+    {
+        $data = $request->validate([
+            'appointment_id' => ['required', 'integer', 'exists:appointments,id'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+        return DB::transaction(function () use ($request, $client, $data) {
+            $client = Client::whereKey($client->id)->lockForUpdate()->firstOrFail();
+            $appointment = Appointment::whereKey($data['appointment_id'])->where('client_id', $client->id)
+                ->whereIn('status', ['no_show', 'cancelled'])->first();
+            if (! $appointment) {
+                return response()->json(['message' => 'La restricción requiere una cita cancelada o una inasistencia registrada de este cliente.'], 409);
+            }
+            if (! $client->booking_restricted) {
+                $client->forceFill(['booking_restricted' => true])->save();
+                DB::table('client_booking_restrictions')->insert([
+                    'client_id' => $client->id,
+                    'appointment_id' => $data['appointment_id'],
+                    'reason' => $data['reason'] ?? ($appointment->status === 'cancelled' ? 'Cancelación de una reserva.' : 'Inasistencia a una reserva.'),
+                    'restricted_by' => $request->user()->id,
+                    'restricted_at' => now(),
+                ]);
+            }
+            return response()->json(['client' => $client]);
+        }, 3);
+    }
+
+    public function releaseBooking(Request $request, Client $client): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+        return DB::transaction(function () use ($request, $client, $data) {
+            $client = Client::whereKey($client->id)->lockForUpdate()->firstOrFail();
+            if ($client->booking_restricted) {
+                DB::table('client_booking_restrictions')->where('client_id', $client->id)
+                    ->whereNull('released_at')->update([
+                        'released_by' => $request->user()->id,
+                        'released_at' => now(),
+                        'release_reason' => $data['reason'] ?? 'Habilitación manual.',
+                    ]);
+                $client->forceFill(['booking_restricted' => false])->save();
+            }
+            return response()->json(['client' => $client]);
+        }, 3);
+    }
+
+    public function barbers(): JsonResponse
+    {
+        return response()->json(['barbers' => Barber::with('account:id,barber_id,email,barber_access_enabled')->withCount([
+            'appointments as pending_appointments_count' => fn ($q) => $q->where('status', 'confirmed')->where('ends_at', '>', now()),
+        ])->orderBy('sort_order')->orderBy('name')->get(),
+            'photo_limits' => app(\App\Services\BarberPhotoLimits::class)->limits(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function barberPhotoMessages(): array
+    {
+        return [
+            'photo.uploaded' => 'No se pudo recibir la fotografía. Verifica el límite de carga del servidor o intenta con una imagen más pequeña.',
+            'photo.image' => 'Selecciona una fotografía válida.',
+            'photo.mimes' => 'La fotografía debe ser JPG, PNG o WEBP.',
+            'photo.max' => 'La fotografía no debe superar los 3 MB.',
+            'photo.dimensions' => 'La fotografía no debe superar los 4096 × 4096 píxeles.',
+        ];
+    }
+
+    private function validatePhotoTransport(Request $request): void
+    {
+        $photo = $request->file('photo');
+        if (! $photo instanceof \Symfony\Component\HttpFoundation\File\UploadedFile || $photo->isValid()) return;
+
+        $message = match ($photo->getError()) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'La fotografía supera el límite de carga del servidor. Intenta con una imagen más pequeña o contacta con soporte.',
+            UPLOAD_ERR_PARTIAL => 'La fotografía se recibió incompleta. Vuelve a intentar la carga.',
+            UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE, UPLOAD_ERR_EXTENSION => 'El servidor no pudo recibir la fotografía. Contacta con soporte.',
+            default => $this->barberPhotoMessages()['photo.uploaded'],
+        };
+        throw \Illuminate\Validation\ValidationException::withMessages(['photo' => $message]);
+    }
+
+    private function storeBarberPhoto(Request $request): ?string
+    {
+        if (! $request->hasFile('photo')) return null;
+        $path = $request->file('photo')->store('barber-photos', 'local');
+        if (! $path) throw new \RuntimeException('No se pudo guardar la foto del barbero.');
+        return $path;
+    }
 
     public function barberStore(Request $request): JsonResponse
     {
+        $this->validatePhotoTransport($request);
         $data = $request->validate([
             'name' => ['required','string','min:2','max:100'],
             'subtitle' => ['nullable','string','max:120'],
             'booking_days_ahead' => ['sometimes','integer','between:1,90'],
-        ]);
-        $barber = DB::transaction(function () use ($data) {
-            $barber = Barber::create($data);
-            foreach (range(1, 6) as $day) WorkSchedule::create([
-                'barber_id' => $barber->id, 'weekday' => $day,
-                'sort_order' => 0, 'enabled' => true, 'opens_at' => '10:00:00', 'closes_at' => '19:00:00',
-            ]);
-            return $barber;
-        });
+            'photo' => ['nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
+        ], $this->barberPhotoMessages());
+        unset($data['photo']);
+        $photo = $this->storeBarberPhoto($request);
+        if ($photo) $data['photo_path'] = $photo;
+        try {
+            $barber = DB::transaction(function () use ($data) {
+                $barber = Barber::create($data);
+                foreach (range(1, 6) as $day) WorkSchedule::create([
+                    'barber_id' => $barber->id, 'weekday' => $day,
+                    'sort_order' => 0, 'enabled' => true, 'opens_at' => '10:00:00', 'closes_at' => '19:00:00',
+                ]);
+                return $barber;
+            });
+        } catch (\Throwable $e) {
+            if ($photo) Storage::disk('local')->delete($photo);
+            throw $e;
+        }
         return response()->json(['barber' => $barber], 201);
     }
 
     public function barberUpdate(Request $request, Barber $barber): JsonResponse
     {
+        $this->validatePhotoTransport($request);
         $data = $request->validate([
             'name' => ['sometimes','required','string','min:2','max:100'],
             'subtitle' => ['nullable','string','max:120'],
             'active' => ['sometimes','required','boolean'],
             'booking_days_ahead' => ['sometimes','required','integer','between:1,90'],
-        ]);
-        $barber->update($data);
+            'photo' => ['nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
+            'remove_photo' => ['sometimes','boolean'],
+        ], $this->barberPhotoMessages());
+        unset($data['photo'], $data['remove_photo']);
+        $photo = $this->storeBarberPhoto($request);
+        if ($photo) $data['photo_path'] = $photo;
+        elseif ($request->boolean('remove_photo')) $data['photo_path'] = null;
+        try {
+            [$barber, $oldPhoto] = DB::transaction(function () use ($barber, $data) {
+                $barber = Barber::whereKey($barber->id)->lockForUpdate()->firstOrFail();
+                $oldPhoto = $barber->photo_path;
+                $barber->update($data);
+                if (array_key_exists('active', $data) && ! $barber->active) {
+                    $barber->account()->increment('barber_access_version');
+                }
+                return [$barber, $oldPhoto];
+            }, 3);
+        } catch (\Throwable $e) {
+            if ($photo) Storage::disk('local')->delete($photo);
+            throw $e;
+        }
+        if ($oldPhoto && $oldPhoto !== $barber->photo_path) Storage::disk('local')->delete($oldPhoto);
         return response()->json(['barber' => $barber]);
     }
 
-    public function barberDestroy(Barber $barber): JsonResponse
+    public function barberDestroy(Request $request, Barber $barber): JsonResponse
     {
-        return DB::transaction(function () use ($barber) {
-            // La reserva bloquea al barbero antes de escribir; usar el mismo orden evita carreras.
+        $request->validate(['cancel_pending' => ['sometimes','boolean']]);
+        $result = DB::transaction(function () use ($request, $barber) {
+            // Mismo orden de locks que el motor de reservas.
             $barber = Barber::whereKey($barber->id)->lockForUpdate()->firstOrFail();
-            if ($barber->appointments()->exists()) {
-                return response()->json([
-                    'message' => 'Este barbero tiene reservas registradas y no puede eliminarse. Desactívalo para conservar el historial.',
-                ], 409);
+            $pending = $barber->appointments()->where('status', 'confirmed')->lockForUpdate()->get();
+            $now = now();
+            $future = $pending->filter(fn ($a) => $a->ends_at->gt($now));
+            if ($future->isNotEmpty() && ! $request->boolean('cancel_pending')) {
+                return ['conflict' => $future->count()];
             }
-            // Las reglas de horario y ausencias se borran por cascada de la FK.
+            foreach ($pending as $appointment) {
+                $status = $appointment->ends_at->lte($now) ? 'completed' : 'cancelled';
+                $appointment->update(['status' => $status]);
+                $appointment->events()->create([
+                    'user_id' => $status === 'completed' ? null : $request->user()->id,
+                    'from_status' => 'confirmed', 'to_status' => $status,
+                    'note' => $status === 'completed' ? AppointmentCompletionService::AUDIT_NOTE : 'Cancelación por eliminación del barbero.',
+                ]);
+            }
+            // Conserva las reservas, los eventos y los snapshots; libera los slots y la FK queda NULL.
+            DB::table('appointments')->where('barber_id', $barber->id)->whereNull('barber_name')->update(['barber_name' => $barber->name]);
+            DB::table('appointments')->where('barber_id', $barber->id)->whereNull('barber_original_id')->update(['barber_original_id' => $barber->id]);
+            DB::table('appointment_slots')->where('barber_id', $barber->id)->delete();
+            $photo = $barber->photo_path;
             $barber->delete();
-
-            return response()->json(['ok' => true, 'message' => 'Barbero eliminado correctamente.']);
+            return ['photo' => $photo, 'cancelled' => $future->count()];
         }, 3);
+        if (isset($result['conflict'])) {
+            return response()->json(['code' => 'BARBER_PENDING_APPOINTMENTS', 'pending_count' => $result['conflict'],
+                'message' => 'Este barbero tiene citas pendientes. Confirma su cancelación antes de eliminarlo.'], 409);
+        }
+        if ($result['photo']) Storage::disk('local')->delete($result['photo']);
+        return response()->json(['ok' => true, 'cancelled' => $result['cancelled'], 'message' => 'Barbero eliminado. Historial conservado.']);
     }
 
     public function services(): JsonResponse { return response()->json(['services' => Service::orderBy('name')->get()]); }
@@ -252,77 +390,40 @@ class AdminController extends Controller
         ]);
     }
 
-    public function scheduleUpdate(Request $request): JsonResponse
+    public function scheduleUpdate(Request $request, \App\Services\WorkScheduleEditor $editor): JsonResponse
     {
         $data = $request->validate([
             'barber_id' => ['required','integer','exists:barbers,id'],
             'booking_days_ahead' => ['required','integer','between:1,90'],
-            'rules' => ['required','array','size:7'],
-            'rules.*.weekday' => ['required','integer','between:0,6','distinct'],
-            'rules.*.blocks' => ['present','array','max:4'],
-            'rules.*.blocks.*.opens_at' => ['required','date_format:H:i'],
-            'rules.*.blocks.*.closes_at' => ['required','date_format:H:i'],
-        ]);
-        foreach ($data['rules'] as $rule) {
-            $blocks = collect($rule['blocks'])->sortBy('opens_at')->values();
-            foreach ($blocks as $index => $block) {
-                if ($block['opens_at'] >= $block['closes_at'] ||
-                    (int) substr($block['opens_at'], 3, 2) % 30 !== 0 ||
-                    (int) substr($block['closes_at'], 3, 2) % 30 !== 0 ||
-                    ($index > 0 && $blocks[$index - 1]['closes_at'] > $block['opens_at'])) {
-                    throw ValidationException::withMessages(['rules' => 'Los bloques deben tener pasos de 30 minutos, fin posterior al inicio y no solaparse.']);
-                }
-            }
-        }
-        DB::transaction(function () use ($data) {
+        ] + $editor::rules());
+        DB::transaction(function () use ($data,$editor) {
             $barber = Barber::whereKey($data['barber_id'])->lockForUpdate()->firstOrFail();
-            $barber->update(['booking_days_ahead' => $data['booking_days_ahead']]);
-            WorkSchedule::where('barber_id', $data['barber_id'])->delete();
-            foreach ($data['rules'] as $rule) {
-                foreach (collect($rule['blocks'])->sortBy('opens_at')->values() as $index => $block) {
-                    WorkSchedule::create([
-                        'barber_id' => $data['barber_id'], 'weekday' => $rule['weekday'], 'sort_order' => $index,
-                        'enabled' => true, 'opens_at' => $block['opens_at'], 'closes_at' => $block['closes_at'],
-                    ]);
-                }
-            }
-        });
-        return response()->json(['ok' => true, 'message' => 'Los cambios aplican a nuevas reservas; no cancelan citas existentes.']);
+            $editor->replaceLocked($barber,$data['rules']);
+            $barber->update(['booking_days_ahead'=>$data['booking_days_ahead']]);
+        },3);
+        return response()->json(['ok'=>true,'message'=>'Los cambios aplican a nuevas reservas; no cancelan citas existentes.']);
     }
 
-    public function timeOffStore(Request $request): JsonResponse
+    public function timeOffStore(Request $request, \App\Services\TimeOffEditor $editor): JsonResponse
     {
-        $data = $request->validate([
-            'barber_id' => ['required','integer','exists:barbers,id'],
-            'day' => ['required','date_format:Y-m-d'],
-            'ends_on' => ['required','date_format:Y-m-d','after_or_equal:day'],
-            'reason' => ['nullable','string','max:200'],
-        ]);
+        $data = $request->validate(['barber_id' => ['required','integer','exists:barbers,id']] + $editor::rules());
         try {
-            $off = DB::transaction(function () use ($data) {
-                Barber::whereKey($data['barber_id'])->lockForUpdate()->firstOrFail();
-                if (Appointment::where('barber_id', $data['barber_id'])
-                    ->whereBetween('starts_at', [$data['day'].' 00:00:00', $data['ends_on'].' 23:59:59'])
-                    ->where('status', 'confirmed')->exists()) {
-                    throw new BookingConflict('Hay citas confirmadas dentro del rango. Cancélalas antes de bloquearlo.');
-                }
-                return TimeOff::updateOrCreate(
-                    ['barber_id' => $data['barber_id'], 'day' => $data['day']],
-                    ['ends_on' => $data['ends_on'], 'reason' => $data['reason'] ?? null]
-                );
-            });
+            $off = DB::transaction(function () use ($data,$editor) {
+                $barber = Barber::whereKey($data['barber_id'])->lockForUpdate()->firstOrFail();
+                return $editor->storeLocked($barber,$data);
+            },3);
             return response()->json(['time_off' => $off], 201);
         } catch (BookingConflict $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }
     }
 
-    public function timeOffDestroy(TimeOff $timeOff): JsonResponse
+    public function timeOffDestroy(TimeOff $timeOff, \App\Services\TimeOffEditor $editor): JsonResponse
     {
-        DB::transaction(function () use ($timeOff) {
-            Barber::whereKey($timeOff->barber_id)->lockForUpdate()->firstOrFail();
-            $timeOff->delete();
-        });
+        DB::transaction(function () use ($timeOff,$editor) {
+            $barber = Barber::whereKey($timeOff->barber_id)->lockForUpdate()->firstOrFail();
+            $editor->removeLocked($barber,$timeOff->id);
+        },3);
         return response()->json(['ok' => true]);
     }
 }

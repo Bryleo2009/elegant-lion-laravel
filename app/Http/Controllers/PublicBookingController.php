@@ -6,6 +6,8 @@ use App\Models\Client;
 use App\Models\Service;
 use App\Services\BookingConflict;
 use App\Services\BookingService;
+use App\Services\BookingPriceChanged;
+use App\Services\BookingRestricted;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,11 +19,23 @@ class PublicBookingController extends Controller
     public function setup(): JsonResponse
     {
         return response()->json([
-            'barbers' => Barber::where('active', true)->orderBy('sort_order')->orderBy('name')->get(['id','name','subtitle','booking_days_ahead']),
+            'barbers' => Barber::where('active', true)->orderBy('sort_order')->orderBy('name')->get(['id','name','subtitle','booking_days_ahead','photo_path']),
             'services' => Service::where('active', true)->orderBy('price_cents')->get(['id','name','duration_minutes','price_cents']),
             'notice_minutes' => config('booking.notice_minutes'),
             'days_ahead' => config('booking.days_ahead'),
             'today' => now()->toDateString(),
+            'booking_contact_whatsapp' => config('booking.contact_whatsapp'),
+        ]);
+    }
+
+    public function barberPhoto(Barber $barber, string $filename)
+    {
+        abort_unless($barber->photo_path && basename($barber->photo_path) === $filename, 404);
+        $disk = \Illuminate\Support\Facades\Storage::disk('local');
+        abort_unless($disk->exists($barber->photo_path), 404);
+        return $disk->response($barber->photo_path, null, [
+            'Cache-Control' => 'public, max-age=3600',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
@@ -33,9 +47,11 @@ class PublicBookingController extends Controller
             'phone' => ['required', 'regex:/^9[0-9]{8}$/'],
         ]);
 
-        return response()->json([
-            'exists' => Client::query()->where('phone', $data['phone'])->exists(),
-        ])->header('Cache-Control', 'private, no-store');
+        $client = Client::where('phone', $data['phone'])->first(['id', 'booking_restricted']);
+        $result = ['exists' => $client !== null];
+        if ($client?->booking_restricted) $result['restricted'] = true;
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
     }
 
     public function availability(Request $request, BookingService $booking): JsonResponse
@@ -45,7 +61,9 @@ class PublicBookingController extends Controller
             'service_id' => ['required', 'integer', 'exists:services,id'],
             'date' => ['required', 'date_format:Y-m-d'],
         ]);
-        return response()->json(['slots' => $booking->availability($data['barber_id'], $data['service_id'], $data['date'])]);
+        return response()->json(['slots' => $booking->availability($data['barber_id'], $data['service_id'], $data['date']),
+            'quote' => app(\App\Services\TemporaryPricing::class)->quote(Service::findOrFail($data['service_id']), $data['date'])])
+            ->header('Cache-Control', 'no-store');
     }
 
     /** Disponibilidad real por profesional, para mostrar alternativas sin mezclar agendas. */
@@ -88,6 +106,7 @@ class PublicBookingController extends Controller
             'client_name' => ['nullable', 'string', 'min:3', 'max:120'],
             'phone' => ['required', 'regex:/^9[0-9]{8}$/'],
             'idempotency_key' => ['required', 'uuid'],
+            'expected_price_cents' => ['sometimes', 'required', 'integer', 'min:0'],
         ]);
         if (! Client::where('phone', $data['phone'])->exists()
             && trim((string) ($data['client_name'] ?? '')) === '') {
@@ -102,10 +121,16 @@ class PublicBookingController extends Controller
                 'status' => $appointment->status,
                 'date' => $appointment->starts_at->format('Y-m-d'),
                 'time' => $appointment->starts_at->format('H:i'),
-                'barber' => $appointment->barber->name,
+                'barber' => $appointment->barber_display_name,
                 'service' => $appointment->service->name,
                 'name' => $appointment->client->name,
+                'price_cents' => $appointment->price_cents,
             ]], 201);
+        } catch (BookingPriceChanged $e) {
+            return response()->json(['code' => 'BOOKING_PRICE_CHANGED', 'message' => $e->getMessage()], 409);
+        } catch (BookingRestricted $e) {
+            return response()->json(['code' => 'BOOKING_RESTRICTED', 'message' => $e->getMessage()], 403)
+                ->header('Cache-Control', 'private, no-store');
         } catch (BookingConflict $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }

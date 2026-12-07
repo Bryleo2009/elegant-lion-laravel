@@ -16,7 +16,7 @@
     @endphp
     <title>{{ $socialTitle }}</title>
     <meta name="description" content="{{ $socialDescription }}">
-    <meta name="robots" content="{{ request()->is('admin') ? 'noindex, nofollow' : 'index, follow' }}">
+    <meta name="robots" content="{{ request()->is('admin', 'barbero', 'login', 'perfil') ? 'noindex, nofollow' : 'index, follow' }}">
     <link rel="canonical" href="{{ $socialUrl }}">
     <meta property="og:type" content="website">
     <meta property="og:locale" content="es_PE">

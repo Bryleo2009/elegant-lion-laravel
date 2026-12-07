@@ -122,7 +122,11 @@ class BookingService
                 $barber = Barber::whereKey($data['barber_id'])->lockForUpdate()->firstOrFail();
                 // Segundo chequeo: otro request puede haber confirmado mientras esperábamos el lock.
                 if ($existing = $this->checkExisting($key, $hash)) return $existing->load(['client', 'service', 'barber']);
-                $service = Service::findOrFail($data['service_id']);
+                $service = Service::whereKey($data['service_id'])->lockForUpdate()->firstOrFail();
+                $quote = app(TemporaryPricing::class)->quote($service, $data['date'], true);
+                if (isset($data['expected_price_cents']) && (int) $data['expected_price_cents'] !== $quote['price_cents']) {
+                    throw new BookingPriceChanged('El precio de la cita cambió. Revisa el nuevo importe antes de confirmar.');
+                }
                 $start = $this->timestamp($data['date'], $data['time']);
                 $occupied = array_fill_keys(
                     AppointmentSlot::where('barber_id', $barber->id)->where('day', $data['date'])
@@ -131,7 +135,7 @@ class BookingService
                 if (! $this->validTime($barber, $service, $start, $occupied)) {
                     throw new BookingConflict('Ese horario ya no está disponible. Elige otro.');
                 }
-                $client = Client::where('phone', $phone)->first();
+                $client = Client::where('phone', $phone)->lockForUpdate()->first();
                 if (! $client) {
                     $clientName = trim((string) ($data['client_name'] ?? ''));
                     if (mb_strlen($clientName) < 3) {
@@ -139,13 +143,20 @@ class BookingService
                     }
                     $client = Client::firstOrCreate(['phone' => $phone], ['name' => $clientName, 'active' => true]);
                 }
+                // Verificación definitiva bajo el mismo lock que la restricción administrativa.
+                $client = Client::whereKey($client->id)->lockForUpdate()->firstOrFail();
+                if ($source === 'web' && $client->booking_restricted) {
+                    throw new BookingRestricted(BookingRestricted::MESSAGE);
+                }
                 if (! $client->active) $client->update(['active' => true]);
                 $appointment = Appointment::create([
                     'idempotency_key' => $key, 'request_hash' => $hash,
-                    'barber_id' => $barber->id, 'service_id' => $service->id, 'client_id' => $client->id,
+                    'barber_id' => $barber->id, 'barber_original_id' => $barber->id, 'barber_name' => $barber->name,
+                    'service_id' => $service->id, 'client_id' => $client->id,
                     'starts_at' => $start->format('Y-m-d H:i:s'),
                     'ends_at' => $start->addMinutes($service->duration_minutes)->format('Y-m-d H:i:s'),
                     'status' => 'confirmed', 'source' => $source, 'notes' => $data['notes'] ?? null,
+                    'price_cents' => $quote['price_cents'],
                 ]);
                 $rows = [];
                 foreach ($this->periods($start, $service->duration_minutes) as $period) {
@@ -169,7 +180,7 @@ class BookingService
     {
         return DB::transaction(function () use ($appointment, $status, $adminId) {
             // Orden de locks idéntico al de book(): barbero y después reserva.
-            Barber::whereKey($appointment->barber_id)->lockForUpdate()->firstOrFail();
+            if ($appointment->barber_id) Barber::whereKey($appointment->barber_id)->lockForUpdate()->first();
             $appointment = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
             if ($appointment->status === $status) return $appointment;
             $latestEvent = $appointment->status === 'completed'

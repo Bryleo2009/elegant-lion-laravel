@@ -15,12 +15,13 @@ class AppointmentCompletionService
      * Usa los mismos locks que BookingService::changeStatus() para evitar
      * sobrescribir cancelaciones o inasistencias registradas en paralelo.
      */
-    public function completeExpired(): int
+    public function completeExpired(?int $barberId = null): int
     {
         $cutoff = CarbonImmutable::now(config('app.timezone', 'America/Lima'))->format('Y-m-d H:i:s');
         $completed = 0;
 
         Appointment::query()
+            ->when($barberId !== null, fn ($q) => $q->where('barber_id', $barberId))
             ->where('status', 'confirmed')
             ->where('ends_at', '<=', $cutoff)
             ->select(['id', 'barber_id'])
@@ -29,7 +30,7 @@ class AppointmentCompletionService
                 foreach ($pending as $item) {
                     $completed += DB::transaction(function () use ($item, $cutoff) {
                         // Orden consistente con la confirmación y los cambios manuales.
-                        Barber::whereKey($item->barber_id)->lockForUpdate()->firstOrFail();
+                        if ($item->barber_id) Barber::whereKey($item->barber_id)->lockForUpdate()->first();
                         $appointment = Appointment::whereKey($item->id)->lockForUpdate()->first();
 
                         if (! $appointment || $appointment->status !== 'confirmed'

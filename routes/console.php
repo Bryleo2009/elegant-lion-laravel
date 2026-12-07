@@ -31,3 +31,10 @@ Artisan::command('appointments:complete-expired', function () {
 })->purpose('Marcar como atendidas las reservas confirmadas cuyo servicio terminó');
 
 Schedule::command('appointments:complete-expired')->everyMinute();
+
+Artisan::command('profile:prune', function () {
+    \Illuminate\Support\Facades\DB::table('client_profile_sessions')->where('expires_at', '<=', now())->delete();
+    \Illuminate\Support\Facades\DB::table('client_profile_verifications')->where('reset_at', '<=', now())->delete();
+})->purpose('Eliminar sesiones y verificaciones de perfil vencidas');
+
+Schedule::command('profile:prune')->daily();

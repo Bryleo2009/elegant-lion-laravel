@@ -1,4 +1,4 @@
-const CACHE_NAME = 'elegant-lion-public-v1'
+const CACHE_NAME = 'elegant-lion-public-v4'
 const APP_SHELL = ['/', '/manifest.webmanifest', '/logo.png', '/pwa-192.png', '/pwa-512.png']
 
 self.addEventListener('install', event => {
@@ -15,7 +15,7 @@ self.addEventListener('fetch', event => {
   const request = event.request
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== self.location.origin) return
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')) return
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin') || url.pathname.startsWith('/perfil') || url.pathname.startsWith('/barbero') || url.pathname.startsWith('/login')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(() => caches.match('/')))
