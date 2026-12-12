@@ -1,8 +1,9 @@
 <script setup>
 import { useToastFeedback } from './toastFeedback.js'
 import ToastNotice from './ToastNotice.vue'
+import AnnouncementBar from './AnnouncementBar.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power, Megaphone, Tag } from 'lucide-vue-next'
+import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Lock, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power, Megaphone, Tag } from 'lucide-vue-next'
 import ClientProfile from './ClientProfile.vue'
 import PortalSettings from './PortalSettings.vue'
 import BarberPortal from './BarberPortal.vue'
@@ -185,14 +186,15 @@ function fail(e) { error.value = e.message || 'No se pudo procesar la solicitud.
 async function initSetup() {
   try {
     setup.value = await api('/api/public/setup')
-    barberId.value = setup.value.barbers[0]?.id ?? null
-    serviceId.value = setup.value.services[0]?.id ?? null
     date.value = setup.value.today
     adminDate.value = setup.value.today
     manual.value.date = setup.value.today
   } catch(e) { fail(e) }
 }
 let manuallySelectedBarber = false
+const stepLabel = computed(() => step.value === 1 ? (serviceId.value ? 'Barbero' : 'Servicio') : step.value === 2 ? 'Horario' : 'Confirmación')
+const primaryStepOneLabel = computed(() => !serviceId.value ? 'Elige un servicio para continuar' : !barberId.value ? 'Elige un barbero para continuar' : 'Ver horarios disponibles')
+function changeService() { serviceId.value = null }
 function chooseBarber(id) {
   manuallySelectedBarber = true
   barberId.value = id
@@ -209,10 +211,6 @@ async function loadInitialAvailability() {
     if (requestId !== previewRequest) return
     availabilityPreview.value = {...availabilityPreview.value, ...result.dates}
     previewLoaded.value = true
-    if (!manuallySelectedBarber && step.value === 1) {
-      const firstAvailable = setup.value.barbers.find(b => previewDates.value.some(day => (result.dates[day]?.[b.id] || []).length))
-      if (firstAvailable) barberId.value = firstAvailable.id
-    }
   } catch (e) { if (requestId === previewRequest) fail(e) }
 }
 watch([serviceId, () => setup.value.today], loadInitialAvailability)
@@ -740,14 +738,12 @@ onBeforeUnmount(() => {
           <img :src="logoUrl" alt="Logo Elegant Lion" class="brand-logo" />
           <span class="brand-title">ELEGANT LION <small>BARBERSHOP</small></span>
         </a>
-        <div class="header-actions"><a v-if="!isAdmin && !isBarber && !isLogin" :href="isProfile ? '/' : '/perfil'" class="header-link profile-header-link"><UserRound :size="15"/> {{isProfile ? 'Reservar' : 'Mi perfil'}}</a><button v-if="!isAdmin && !isBarber && !isLogin && !isProfile && (canInstallApp || isIosDevice)" class="install-button" @click="installApp"><Download :size="15"/> Instalar app</button><a :href="isAdmin || isBarber || isLogin ? '/' : '/login'" class="header-link">
-          <template v-if="isAdmin || isBarber || isLogin"><ArrowLeft :size="15" /> Reservas</template>
-          <template v-else><Scissors :size="15" /> Personal</template>
-        </a></div>
+        <div class="header-actions"><a v-if="isAdmin || isBarber || isLogin" href="/" class="header-link"><ArrowLeft :size="15" /> Reservas</a><a v-else href="/login" class="header-link staff-header-link" aria-label="Acceso del personal" title="Acceso del personal"><Lock :size="16" /><span class="staff-header-label">Personal</span></a><button v-if="!isAdmin && !isBarber && !isLogin && !isProfile && (canInstallApp || isIosDevice)" class="install-button" @click="installApp"><Download :size="15"/> Instalar app</button><a v-if="!isAdmin && !isBarber && !isLogin" :href="isProfile ? '/' : '/perfil'" class="header-link profile-header-link"><template v-if="isProfile"><CalendarDays :size="15"/> Reservar</template><template v-else><Scissors :size="15"/> Mis cortes</template></a></div>
       </div>
     </header>
 
-    <ToastNotice :announcements="announcements" />
+    <AnnouncementBar v-if="!isAdmin && !isBarber && !isLogin" :announcements="announcements" />
+    <ToastNotice />
     <BarberPortal v-if="isBarber" :api="api"/>
     <ClientProfile v-else-if="isProfile" :api="api" :contact-url="restrictionContactUrl"/>
     <main v-else-if="!isAdmin && !isLogin" class="booking-portal">
@@ -795,8 +791,8 @@ onBeforeUnmount(() => {
       <section class="booking-workspace" aria-label="Reservar cita">
         <div class="booking-card" v-if="!booked">
           <div class="booking-status">
-            <span><i></i> Reservas online</span>
-            <strong>Paso {{step}} de 3</strong>
+            <span class="booking-status-online"><i></i> Reservas online</span>
+            <strong>Paso {{step}} de 3<span class="booking-status-step"> · {{stepLabel}}</span></strong>
           </div>
           <div class="booking-progress" aria-label="Progreso de reserva"><span :style="{width:(step/3*100)+'%'}"></span></div>
           <ol class="booking-steps" aria-label="Pasos de la reserva">
@@ -809,11 +805,16 @@ onBeforeUnmount(() => {
             <header class="booking-heading">
               <p>COMENCEMOS</p>
               <h2>¿Qué hacemos por ti?</h2>
-              <span>Selecciona un servicio y el profesional que prefieras. Los precios base pueden variar según la fecha.</span>
+              <span>Pagas en el local · sin crear cuenta</span>
             </header>
             <fieldset class="booking-fieldset">
               <legend>Servicio</legend>
-              <div class="service-choice-grid">
+              <div v-if="selectedService" class="selected-service-bar">
+                <Check :size="18" aria-hidden="true" />
+                <span><strong>{{selectedService.name}}</strong> · {{selectedService.duration_minutes}} min · {{money(selectedService.price_cents)}}</span>
+                <button type="button" @click="changeService">Cambiar</button>
+              </div>
+              <div v-else class="service-choice-grid">
                 <button v-for="s in setup.services" :key="s.id" type="button" class="service-choice" :class="{selected:serviceId===s.id}" @click="serviceId=s.id" :aria-pressed="serviceId===s.id">
                   <span class="choice-icon"><Scissors :size="18" /></span>
                   <span class="choice-copy"><strong>{{s.name}}</strong><small>{{s.duration_minutes}} min</small></span>
@@ -823,7 +824,8 @@ onBeforeUnmount(() => {
               </div>
               <div v-if="!setup.services.length" class="booking-empty">No hay servicios disponibles por el momento.</div>
             </fieldset>
-            <fieldset class="booking-fieldset">
+            <p v-if="!serviceId" class="booking-hint">Después eliges barbero y horario</p>
+            <fieldset v-else class="booking-fieldset">
               <legend>Profesional</legend>
               <div class="barber-choice-grid">
                 <button v-for="b in setup.barbers" :key="b.id" type="button" class="barber-choice" :class="{selected:barberId===b.id}" @click="chooseBarber(b.id)" :aria-pressed="barberId===b.id">
@@ -834,7 +836,8 @@ onBeforeUnmount(() => {
               </div>
               <div v-if="!setup.barbers.length" class="booking-empty">No hay profesionales disponibles por el momento.</div>
             </fieldset>
-            <button class="booking-primary" :disabled="!barberId||!serviceId" @click="step=2">Ver horarios disponibles <ArrowRight :size="19"/></button>
+            <a v-if="!serviceId" href="/perfil" class="booking-profile-link">¿Ya reservaste? <strong>Ver mis cortes</strong> <ArrowRight :size="15" aria-hidden="true"/></a>
+            <button class="booking-primary" :disabled="!barberId||!serviceId" @click="step=2">{{primaryStepOneLabel}} <ArrowRight v-if="barberId && serviceId" :size="19"/></button>
           </template>
 
           <template v-else-if="step === 2">
@@ -851,7 +854,6 @@ onBeforeUnmount(() => {
                   <small>{{weekDay(d)}}</small><strong>{{d.slice(-2)}}</strong><span>{{new Date(`${d}T12:00:00Z`).toLocaleDateString('es-PE',{month:'short',timeZone:'UTC'}).replace('.','')}}</span>
                 </button>
               </div>
-              <label class="date-picker"><span>¿Buscas otra fecha?</span><input aria-label="Seleccionar otra fecha" type="date" v-model="date" :min="setup.today" :max="bookingMaxDate" /></label>
             </fieldset>
             <fieldset class="booking-fieldset">
               <legend>Hora disponible</legend>

@@ -8,3 +8,4 @@
 /.phpunit.cache
 /.idea
 .DS_Store
+/docs/video-tutorial/*.mp4

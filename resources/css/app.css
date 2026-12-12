@@ -843,3 +843,45 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--gold); }
 .barber-off-item small { color:#746c61; font-size:12px; }
 .barber-off-remove { flex:none; width:44px; padding:0; color:#923b33; }
 @media(max-width:420px) { .barber-time-off-form { padding:10px; grid-template-columns:minmax(0,1fr); } }
+/* ============ Portada de reservas simplificada (móvil) ============ */
+.profile-header-link { background: var(--gold); border-color: var(--gold); color: #11100e; font-weight: 700; }
+.profile-header-link:hover { background: var(--gold-2); border-color: var(--gold-2); color: #11100e; }
+.staff-header-link { color: #8f8778; }
+.booking-status .booking-status-step { display: none; font-weight: 500; color: var(--ink-2); }
+.selected-service-bar { display: flex; align-items: center; gap: 10px; min-height: 56px; margin-top: 14px; padding: 0 6px 0 16px; background: var(--ink); border-radius: var(--r-lg); color: #fff; font-size: 14px; }
+.selected-service-bar > svg { flex: none; color: var(--gold); }
+.selected-service-bar > span { flex: 1; min-width: 0; }
+.selected-service-bar button { min-height: 44px; padding: 0 12px; color: #e3c99a; font-size: 13px; font-weight: 600; }
+.selected-service-bar button:hover { color: #fff; }
+.booking-hint { margin: -12px 0 20px; color: var(--ink-2); font-size: 13px; text-align: center; }
+.booking-profile-link { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; margin-bottom: 16px; border: 1px dashed #c9b597; border-radius: var(--r-lg); color: var(--ink-2); font-size: 14px; }
+.booking-profile-link strong { color: #7d5a2c; }
+.booking-profile-link svg { color: #7d5a2c; }
+.booking-profile-link:hover { border-color: #a78b66; }
+
+@media (max-width: 780px) {
+  .booking-story { display: none; }
+  .booking-status .booking-status-online, .booking-steps { display: none; }
+  .booking-status { justify-content: flex-start; letter-spacing: 0; }
+  .booking-status .booking-status-step { display: inline; }
+  .booking-progress { margin-bottom: 22px; }
+  .booking-heading { margin-bottom: 20px; }
+  .booking-heading p { display: none; }
+  .booking-heading h2 { font-size: 34px; margin-bottom: 6px; }
+  .booking-heading > span { font-size: 14px; }
+  .service-choice { grid-template-columns: 1fr auto; min-height: 68px; padding: 12px 16px; }
+  .service-choice .choice-icon, .service-choice .choice-check { display: none; }
+  .choice-copy strong, .choice-price { font-size: 16px; }
+  .booking-card > .booking-primary { position: sticky; bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 5; justify-content: center; box-shadow: 0 0 0 12px var(--card); }
+  .booking-primary:disabled { opacity: 1; background: #d9d2c6; border-color: #d9d2c6; color: #4f483e; }
+  .staff-header-label { display: none; }
+  .staff-header-link { border-color: transparent; padding: 10px; }
+}
+@media (max-width: 600px) {
+  .header-actions .profile-header-link { font-size: 13px; padding: 10px 14px; gap: 6px; }
+  .header-actions .profile-header-link svg { width: 15px; height: 15px; }
+  .header-actions { gap: 4px; }
+}
+@media (max-width: 420px) {
+  .site-header:has(.install-button) .brand-title { display: none; }
+}
