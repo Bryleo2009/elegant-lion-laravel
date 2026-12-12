@@ -1,4 +1,6 @@
 <script setup>
+import { useToastFeedback } from './toastFeedback.js'
+import ToastNotice from './ToastNotice.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power, Megaphone, Tag } from 'lucide-vue-next'
 import ClientProfile from './ClientProfile.vue'
@@ -20,6 +22,7 @@ const loading = ref(false)
 const busy = ref(false)
 const message = ref('')
 const error = ref('')
+useToastFeedback(error, message)
 const setup = ref({ barbers: [], services: [], today: '', days_ahead: 60 })
 const step = ref(1)
 const barberId = ref(null)
@@ -177,7 +180,7 @@ async function api(path, options = {}) {
   }
   return data
 }
-function notify(msg) { message.value = msg; error.value = ''; setTimeout(() => { if (message.value === msg) message.value = '' }, 5000) }
+function notify(msg) { message.value = msg; error.value = '' }
 function fail(e) { error.value = e.message || 'No se pudo procesar la solicitud.'; message.value = '' }
 async function initSetup() {
   try {
@@ -714,10 +717,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div v-if="error || message" class="notice-bar" :class="{bad:!!error}" role="status">
-      <AlertCircle v-if="error" :size="17" /><CheckCircle2 v-else :size="17" />
-      <span>{{ error || message }}</span><button @click="error='';message=''" aria-label="Cerrar aviso"><X :size="16" /></button>
-    </div>
+    <ToastNotice />
 
     <section v-if="!isAdmin && !isBarber && !isLogin && announcements.length" class="public-announcements" aria-label="Avisos de la barbería">
       <article v-for="a in announcements" :key="a.id" class="public-announcement" :class="a.type"><component :is="a.type==='warning'?AlertCircle:a.type==='promotion'?Tag:Megaphone" :size="22"/><div><strong>{{a.title}}</strong><p>{{a.message}}</p></div></article>

@@ -1,4 +1,5 @@
 <script setup>
+import { useToastFeedback } from './toastFeedback.js'
 import { ref } from 'vue'
 import { ShieldCheck, X, Save } from 'lucide-vue-next'
 const props = defineProps({ barber:Object, api:Function })
@@ -8,6 +9,7 @@ const password = ref('')
 const enabled = ref(props.barber.account ? !!props.barber.account.barber_access_enabled && !!props.barber.active : !!props.barber.active)
 const busy = ref(false)
 const error = ref('')
+useToastFeedback(error)
 async function save() {
   if (busy.value) return
   busy.value=true;error.value=''
@@ -22,7 +24,6 @@ async function save() {
     <section class="modal barber-account-modal" role="dialog" aria-modal="true" aria-labelledby="barber-account-title">
       <div class="modal-head"><h2 id="barber-account-title"><ShieldCheck :size="21"/> Acceso del barbero</h2><button type="button" class="icon-button" :disabled="busy" @click="emit('close')" aria-label="Cerrar"><X :size="19"/></button></div>
       <p>{{barber.name}}</p>
-      <p v-if="error" class="settings-error" role="alert">{{error}}</p>
       <form class="barber-account-form" @submit.prevent="save">
         <label class="form-label">Correo de acceso<input v-model="email" type="email" required maxlength="191" autocomplete="off"/></label>
         <label class="form-label">{{barber.account?'Nueva contraseña (opcional)':'Contraseña inicial'}}<input v-model="password" type="password" :required="!barber.account" minlength="12" maxlength="72" autocomplete="new-password"/><small>Mínimo 12 caracteres. Si ya tiene cuenta, déjala vacía para conservarla.</small></label>

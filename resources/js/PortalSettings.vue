@@ -1,4 +1,5 @@
 <script setup>
+import { useToastFeedback } from './toastFeedback.js'
 import { ref, computed, onMounted } from 'vue'
 import { Megaphone, Tag, Pencil, Trash2, Plus, Save, X, CalendarDays } from 'lucide-vue-next'
 const props = defineProps({ mode:String, api:Function, services:Array, today:String })
@@ -9,6 +10,7 @@ const editing = ref(null)
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
+useToastFeedback(error, message)
 const form = ref({})
 const money = cents => 'S/ '+(Number(cents)/100).toFixed(2)
 const types = {info:'Informativo',warning:'Importante',promotion:'Promoción'}
@@ -52,8 +54,6 @@ onMounted(async () => {reset(); busy.value=true;try {await load()} catch(e){erro
 </script>
 <template>
   <div class="panel-head"><div><span class="overline">CONFIGURACIÓN</span><h2>{{isNotice?'Avisos':'Precios temporales'}}</h2><p class="section-description">{{isNotice?'Publica mensajes durante un rango de fechas.':'Define precios especiales según la fecha de la cita.'}}</p></div><span class="counter">{{items.length}} registros</span></div>
-  <p v-if="error" role="alert" class="settings-error">{{error}}</p>
-  <p v-if="message" role="status" class="settings-success">{{message}}</p>
   <div class="settings-list">
     <article v-for="item in items" :key="item.id" class="settings-item">
       <div class="settings-item-copy">

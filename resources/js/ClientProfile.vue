@@ -1,4 +1,5 @@
 <script setup>
+import { useToastFeedback } from './toastFeedback.js'
 import { ref, computed, onMounted } from 'vue'
 import { UserRound, ShieldCheck, CalendarDays, Clock3, ArrowRight, ArrowLeft, LogOut, MessageCircle, Ban, CheckCircle2, Pencil, Save, X } from 'lucide-vue-next'
 
@@ -13,6 +14,7 @@ const error = ref('')
 const editingName = ref(false)
 const nameDraft = ref('')
 const nameNotice = ref('')
+useToastFeedback(error, nameNotice)
 const normalizedName = computed(() => nameDraft.value.trim().replace(/\s+/g, ' '))
 const validName = computed(() => normalizedName.value.length >= 3 && normalizedName.value.length <= 120 && normalizedName.value !== profile.value?.name)
 const validPhone = computed(() => /^9\d{8}$/.test(phone.value))
@@ -104,7 +106,6 @@ onMounted(async () => {
         <div><p class="profile-overline">ELEGANT LION · CLIENTES</p><h1>Mi perfil</h1><p>Consulta tus reservas y el historial de tus visitas.</p></div>
         <a href="/" class="profile-secondary"><ArrowLeft :size="16"/> Volver a reservas</a>
       </div>
-      <p v-if="error" class="profile-error" role="alert">{{error}}</p>
       <div v-if="loading" class="profile-card profile-access" role="status">Cargando tu perfil…</div>
       <section v-else-if="!profile" class="profile-card profile-access">
         <div class="profile-icon"><component :is="challenge ? ShieldCheck : UserRound" :size="27"/></div>
@@ -158,7 +159,6 @@ onMounted(async () => {
               <button type="button" class="profile-secondary" @click="cancelEditName" :disabled="busy"><X :size="16"/> Cancelar</button>
             </div>
           </form>
-          <p v-if="nameNotice" class="profile-name-notice" role="status"><CheckCircle2 :size="16"/> {{nameNotice}}</p>
           <p v-if="profile.booking_restricted" class="profile-restriction">Coordina tus próximas citas directamente con la barbería. <a v-if="contactUrl" :href="contactUrl" target="_blank" rel="noopener noreferrer">Contactar por WhatsApp</a></p>
         </div>
         <section class="profile-card profile-list">

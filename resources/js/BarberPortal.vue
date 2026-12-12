@@ -1,4 +1,5 @@
 <script setup>
+import { useToastFeedback } from './toastFeedback.js'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {CalendarDays,Clock3,UserRound,LogOut,ArrowLeft,ArrowRight,Phone,MessageCircle,RefreshCw,Pencil,Plus,X,Save,CalendarOff,Trash2} from 'lucide-vue-next'
 const props = defineProps({api:Function})
@@ -10,6 +11,7 @@ const hours=Array.from({length:48},(_,i)=>String(Math.floor(i/2)).padStart(2,'0'
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const date=ref(today())
 const showTimeOff=ref(false), offDraft=ref({day:today(),ends_on:today(),reason:''}), offError=ref('')
+useToastFeedback(error, notice, offError)
 const dateOnly=value=>String(value||'').slice(0,10)
 const dateLabel=value=>new Date(dateOnly(value)+'T12:00:00Z').toLocaleDateString('es-PE',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
 const validOff=computed(()=>!!offDraft.value.day && offDraft.value.day>=today() && !!offDraft.value.ends_on && offDraft.value.ends_on>=offDraft.value.day)
@@ -98,8 +100,6 @@ onBeforeUnmount(()=>{clearInterval(timer);sequence++})
   <main class="profile-portal barber-portal">
     <div class="profile-container">
       <div class="profile-heading"><div><p class="profile-overline">ELEGANT LION · PERSONAL</p><h1>Mi espacio</h1><p>Tu agenda y tus horarios de trabajo.</p></div><a href="/" class="profile-secondary">Reservas</a></div>
-      <p v-if="error" class="profile-error" role="alert">{{error}}</p>
-      <p v-if="notice" class="settings-success" role="status">{{notice}}</p>
       <div v-if="loading" class="profile-card" role="status">Cargando…</div>
       <section v-else-if="!profile" class="profile-card profile-access"><p>Tu sesión no está disponible.</p><a href="/login" class="profile-primary">Iniciar sesión</a></section>
       <template v-else>
@@ -143,7 +143,6 @@ onBeforeUnmount(()=>{clearInterval(timer);sequence++})
           <section class="barber-time-offs" v-if="scheduleReady && !editingSchedule">
             <div class="barber-schedule-heading"><h2><CalendarOff :size="22"/> Días bloqueados</h2><button v-if="!showTimeOff" class="profile-secondary" type="button" :disabled="busy" @click="openTimeOff"><Plus :size="16"/> Bloquear fechas</button></div>
             <p>Bloquea días completos por descanso, vacaciones o motivos personales.</p>
-            <p v-if="offError" class="profile-error" role="alert">{{offError}}</p>
             <form v-if="showTimeOff" class="barber-time-off-form" @submit.prevent="saveTimeOff">
               <label>Desde<input v-model="offDraft.day" type="date" :min="today()" required @change="offDraft.ends_on<offDraft.day && (offDraft.ends_on=offDraft.day)"/></label>
               <label>Hasta<input v-model="offDraft.ends_on" type="date" :min="offDraft.day || today()" required/></label>
