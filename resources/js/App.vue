@@ -671,7 +671,7 @@ function openManual() {
 }
 async function refreshAnnouncements() {
   try { announcements.value = (await api('/api/public/announcements')).announcements }
-  catch (_) { announcements.value = [] }
+  catch (_) { /* Keep the last successful snapshot during a transient network error. */ }
 }
 let adminClock = null
 onMounted(async () => {
@@ -717,11 +717,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <ToastNotice />
-
-    <section v-if="!isAdmin && !isBarber && !isLogin && announcements.length" class="public-announcements" aria-label="Avisos de la barbería">
-      <article v-for="a in announcements" :key="a.id" class="public-announcement" :class="a.type"><component :is="a.type==='warning'?AlertCircle:a.type==='promotion'?Tag:Megaphone" :size="22"/><div><strong>{{a.title}}</strong><p>{{a.message}}</p></div></article>
-    </section>
+    <ToastNotice :announcements="announcements" />
     <BarberPortal v-if="isBarber" :api="api"/>
     <ClientProfile v-else-if="isProfile" :api="api" :contact-url="restrictionContactUrl"/>
     <main v-else-if="!isAdmin && !isLogin" class="booking-portal">
