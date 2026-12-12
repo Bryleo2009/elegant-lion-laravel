@@ -559,7 +559,29 @@ class BookingTest extends TestCase
         $barber = Barber::findOrFail($result->json('barber.id'));
         \Illuminate\Support\Facades\Storage::disk('local')->assertExists($barber->photo_path);
         $url = $result->json('barber.photo_url');
-        $this->get($url)->assertOk();
+        $this->assertStringNotContainsString('.', basename($url));
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $oldPath = $barber->photo_path;
+
+        // The browser uses multipart POST with PATCH method spoofing when editing.
+        $this->post("/api/admin/barbers/{$barber->id}", [
+            '_method' => 'PATCH', 'photo_upload' => '1', 'name' => 'Luis Pérez',
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('photo');
+        $this->assertSame($oldPath, $barber->fresh()->photo_path);
+
+        $updated = $this->post("/api/admin/barbers/{$barber->id}", [
+            '_method' => 'PATCH', 'photo_upload' => '1', 'name' => 'Luis Pérez',
+            'photo' => \Illuminate\Http\UploadedFile::fake()->image('replacement.png', 80, 80),
+        ], ['Accept' => 'application/json'])->assertOk();
+        $barber->refresh();
+        $newUrl = $updated->json('barber.photo_url');
+        $this->assertNotSame($url, $newUrl);
+        \Illuminate\Support\Facades\Storage::disk('local')->assertExists($barber->photo_path);
+        \Illuminate\Support\Facades\Storage::disk('local')->assertMissing($oldPath);
+        $this->get($newUrl)->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->get($url)->assertNotFound();
+        $this->getJson('/api/admin/barbers')->assertJsonFragment(['id' => $barber->id, 'photo_url' => $newUrl]);
+        $this->getJson('/api/public/setup')->assertJsonFragment(['id' => $barber->id, 'photo_url' => $newUrl]);
         $this->patchJson("/api/admin/barbers/{$barber->id}", ['subtitle' => 'Especialista', 'remove_photo' => true])
             ->assertOk()->assertJsonPath('barber.subtitle', 'Especialista')->assertJsonPath('barber.photo_url', null);
         \Illuminate\Support\Facades\Storage::disk('local')->assertMissing($barber->photo_path);

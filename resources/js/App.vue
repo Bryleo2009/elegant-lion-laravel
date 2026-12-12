@@ -512,6 +512,21 @@ function barberPhotoFailed() {
     barberPhotoError.value = 'No se pudo previsualizar esta imagen. Selecciona otra.'
   } else if (editingBarber.value) editingBarber.value = {...editingBarber.value, photo_url: null}
 }
+function verifyBarberPhoto(url) {
+  return new Promise(resolve => {
+    const image = new Image()
+    let timer
+    const finish = ok => {
+      clearTimeout(timer)
+      image.onload = image.onerror = null
+      resolve(ok)
+    }
+    image.onload = () => finish(true)
+    image.onerror = () => finish(false)
+    timer = setTimeout(() => finish(false), 10000)
+    image.src = url
+  })
+}
 async function saveBarber() {
   if (busy.value || barberPhotoProcessing.value || barberPhotoError.value) return
   if (newBarber.value.photo && (!barberPhotoAvailable.value || newBarber.value.photo.size > barberPhotoLimits.value.max_bytes)) {
@@ -523,14 +538,29 @@ async function saveBarber() {
     const payload = new FormData()
     payload.append('name', newBarber.value.name.trim())
     payload.append('subtitle', newBarber.value.subtitle || '')
-    if (newBarber.value.photo) payload.append('photo', newBarber.value.photo)
+    const uploadingPhoto = !!newBarber.value.photo
+    if (uploadingPhoto) {
+      payload.append('photo', newBarber.value.photo)
+      payload.append('photo_upload', '1')
+    }
     if (editingBarber.value) {
       payload.append('_method','PATCH')
       if (newBarber.value.remove_photo) payload.append('remove_photo','1')
     }
     const id = editingBarber.value?.id
-    await api(id ? '/api/admin/barbers/'+id : '/api/admin/barbers', {method:'POST',body:payload})
-    resetBarberForm(); notify(id ? 'Barbero actualizado' : 'Barbero agregado'); await loadAdmin()
+    const result = await api(id ? '/api/admin/barbers/'+id : '/api/admin/barbers', {method:'POST',body:payload})
+    if (uploadingPhoto && (!result.barber?.photo_url || result.barber.photo_url === editingBarber.value?.photo_url)) {
+      barberPhotoError.value = 'El servidor no confirmó la nueva fotografía. Vuelve a intentar la carga.'
+      return
+    }
+    const savedPhotoUrl = uploadingPhoto ? result.barber.photo_url : null
+    resetBarberForm()
+    await loadAdmin()
+    if (savedPhotoUrl && !(await verifyBarberPhoto(savedPhotoUrl))) {
+      fail(new Error('Los datos se guardaron, pero la fotografía no se puede mostrar. Contacta con soporte.'))
+    } else {
+      notify(id ? 'Barbero actualizado' : 'Barbero agregado')
+    }
   } catch(e) {
     if (e.status === 413 || e.data?.errors?.photo) barberPhotoError.value = e.message
     else fail(e)

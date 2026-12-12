@@ -206,6 +206,7 @@ class AdminController extends Controller
     private function barberPhotoMessages(): array
     {
         return [
+            'photo.required_if' => 'No se recibió la fotografía seleccionada. Vuelve a intentar la carga.',
             'photo.uploaded' => 'No se pudo recibir la fotografía. Verifica el límite de carga del servidor o intenta con una imagen más pequeña.',
             'photo.image' => 'Selecciona una fotografía válida.',
             'photo.mimes' => 'La fotografía debe ser JPG, PNG o WEBP.',
@@ -243,9 +244,10 @@ class AdminController extends Controller
             'name' => ['required','string','min:2','max:100'],
             'subtitle' => ['nullable','string','max:120'],
             'booking_days_ahead' => ['sometimes','integer','between:1,90'],
-            'photo' => ['nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
+            'photo_upload' => ['sometimes','boolean'],
+            'photo' => ['required_if:photo_upload,1','nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
         ], $this->barberPhotoMessages());
-        unset($data['photo']);
+        unset($data['photo'], $data['photo_upload']);
         $photo = $this->storeBarberPhoto($request);
         if ($photo) $data['photo_path'] = $photo;
         try {
@@ -272,10 +274,11 @@ class AdminController extends Controller
             'subtitle' => ['nullable','string','max:120'],
             'active' => ['sometimes','required','boolean'],
             'booking_days_ahead' => ['sometimes','required','integer','between:1,90'],
-            'photo' => ['nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
+            'photo_upload' => ['sometimes','boolean'],
+            'photo' => ['required_if:photo_upload,1','nullable','image','mimes:jpg,jpeg,png,webp','max:3072','dimensions:max_width=4096,max_height=4096'],
             'remove_photo' => ['sometimes','boolean'],
         ], $this->barberPhotoMessages());
-        unset($data['photo'], $data['remove_photo']);
+        unset($data['photo'], $data['remove_photo'], $data['photo_upload']);
         $photo = $this->storeBarberPhoto($request);
         if ($photo) $data['photo_path'] = $photo;
         elseif ($request->boolean('remove_photo')) $data['photo_path'] = null;

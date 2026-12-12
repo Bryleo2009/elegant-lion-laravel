@@ -30,7 +30,12 @@ class PublicBookingController extends Controller
 
     public function barberPhoto(Barber $barber, string $filename)
     {
-        abort_unless($barber->photo_path && basename($barber->photo_path) === $filename, 404);
+        // Extensionless versioned URLs reach Laravel even when Nginx handles static image extensions.
+        // Accept the old full filename as well for backward compatibility.
+        abort_unless($barber->photo_path && in_array($filename, [
+            pathinfo($barber->photo_path, PATHINFO_FILENAME),
+            basename($barber->photo_path),
+        ], true), 404);
         $disk = \Illuminate\Support\Facades\Storage::disk('local');
         abort_unless($disk->exists($barber->photo_path), 404);
         return $disk->response($barber->photo_path, null, [

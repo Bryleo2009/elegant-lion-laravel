@@ -11,7 +11,7 @@ class Barber extends Model
     protected $appends = ['photo_url'];
     public function getPhotoUrlAttribute(): ?string
     {
-        return $this->photo_path ? '/api/public/barbers/'.$this->id.'/photo/'.basename($this->photo_path) : null;
+        return $this->photo_path ? '/api/public/barbers/'.$this->id.'/photo/'.pathinfo($this->photo_path, PATHINFO_FILENAME) : null;
     }
     protected function casts(): array { return ['active' => 'boolean']; }
     public function account(): \Illuminate\Database\Eloquent\Relations\HasOne { return $this->hasOne(User::class); }
