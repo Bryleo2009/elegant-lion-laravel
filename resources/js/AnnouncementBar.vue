@@ -1,57 +1,48 @@
 <script setup>
-import { ref, computed } from 'vue'
-import { AlertCircle, Megaphone, Tag, X } from 'lucide-vue-next'
+import { AlertCircle, Megaphone, Tag } from 'lucide-vue-next'
 
-// Avisos de la barbería en una línea fija bajo el encabezado: sin animaciones
-// ni apariciones automáticas, para que la portada no "salte" en el celular.
-const props = defineProps({ announcements: { type: Array, default: () => [] } })
-const STORAGE_KEY = 'el-dismissed-announcements'
+// Avisos de la barbería siempre completos y fijos (sin animaciones ni cierre),
+// para que ningún cliente los pase por alto.
+// variant "hero": tarjeta destacada en la portada · "bar": franja en la reserva.
+defineProps({
+  announcements: { type: Array, default: () => [] },
+  variant: { type: String, default: 'bar' },
+})
 const keyFor = a => JSON.stringify([a.id, a.type, a.title, a.message])
-
-function readDismissed() {
-  try { return new Set(JSON.parse(sessionStorage.getItem(STORAGE_KEY) || '[]')) }
-  catch (_) { return new Set() }
-}
-const dismissed = ref(readDismissed())
-const expanded = ref(null)
-const visible = computed(() => props.announcements.filter(a => !dismissed.value.has(keyFor(a))))
-
-function toggle(a) { expanded.value = expanded.value === keyFor(a) ? null : keyFor(a) }
-function dismiss(a) {
-  const next = new Set(dismissed.value)
-  next.add(keyFor(a))
-  dismissed.value = next
-  try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...next])) } catch (_) { /* sin almacenamiento: solo se oculta en esta vista */ }
-}
 const iconFor = a => a.type === 'warning' ? AlertCircle : a.type === 'promotion' ? Tag : Megaphone
 </script>
 
 <template>
-  <section v-if="visible.length" class="announcement-bar" aria-label="Avisos de la barbería">
-    <div v-for="a in visible" :key="keyFor(a)" class="announcement-line" :class="[a.type, { open: expanded === keyFor(a) }]">
-      <component :is="iconFor(a)" :size="16" aria-hidden="true" class="announcement-icon" />
+  <section v-if="announcements.length" class="announcements" :class="`announcements-${variant}`" aria-label="Avisos de la barbería">
+    <article v-for="a in announcements" :key="keyFor(a)" class="announcement" :class="a.type" :role="a.type === 'warning' ? 'alert' : 'status'">
+      <span class="announcement-icon"><component :is="iconFor(a)" :size="variant === 'hero' ? 20 : 16" aria-hidden="true" /></span>
       <div class="announcement-text">
+        <p v-if="variant === 'hero'" class="announcement-label">Aviso importante</p>
         <strong>{{ a.title }}</strong>
-        <p v-if="expanded === keyFor(a)">{{ a.message }}</p>
+        <p v-if="a.message" class="announcement-message">{{ a.message }}</p>
       </div>
-      <button v-if="a.message" type="button" class="announcement-more" :aria-expanded="expanded === keyFor(a)" @click="toggle(a)">{{ expanded === keyFor(a) ? 'Ver menos' : 'Ver más' }}</button>
-      <button type="button" class="announcement-close" aria-label="Cerrar aviso" @click="dismiss(a)"><X :size="15" /></button>
-    </div>
+    </article>
   </section>
 </template>
 
 <style scoped>
-.announcement-bar { background: #efe6d8; border-bottom: 1px solid #e2d6c3; color: #3d3226; }
-.announcement-line { display: flex; align-items: center; gap: 8px; max-width: 1400px; margin-inline: auto; min-height: 44px; padding: 0 6px 0 clamp(16px, 4vw, 64px); font-size: 13px; }
-.announcement-line + .announcement-line { border-top: 1px solid #e2d6c3; }
-.announcement-line.open { align-items: flex-start; padding-top: 10px; padding-bottom: 6px; }
-.announcement-icon { flex: none; color: #7d5a2c; }
-.announcement-line.promotion .announcement-icon { color: #356844; }
+.announcements { display: flex; flex-direction: column; }
+.announcement { display: flex; align-items: flex-start; gap: 12px; }
+.announcement-icon { flex: none; display: grid; place-items: center; color: #fbbf24; }
 .announcement-text { flex: 1; min-width: 0; }
-.announcement-text strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
-.announcement-line.open .announcement-text strong { white-space: normal; }
-.announcement-text p { margin: 4px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-.announcement-more { flex: none; min-height: 44px; padding: 0 6px; border: 0; background: none; color: #7d5a2c; font: inherit; font-weight: 600; cursor: pointer; }
-.announcement-close { flex: none; display: grid; place-items: center; width: 40px; height: 44px; border: 0; background: none; color: #5f574c; cursor: pointer; }
-.announcement-line.open .announcement-more, .announcement-line.open .announcement-close { margin-top: -10px; }
+.announcement-text strong { display: block; color: #fff; font-weight: 700; }
+.announcement-message { margin: 4px 0 0; color: #e5e7eb; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+
+.announcements-hero { gap: 10px; width: 100%; }
+.announcements-hero .announcement { padding: 16px 16px 16px 14px; border: 1.5px solid #f59e0b; border-radius: 16px; background: linear-gradient(to right, rgba(245, 158, 11, .2), rgba(234, 179, 8, .1)); box-shadow: 0 0 15px rgba(251, 191, 36, .15); text-align: left; }
+.announcements-hero .announcement-icon { width: 40px; height: 40px; border-radius: 50%; background: #f59e0b; color: #000; }
+.announcement-label { margin: 0 0 2px; color: #fbbf24; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.announcements-hero strong { font-size: 16px; }
+.announcements-hero .announcement-message { font-size: 14px; }
+
+.announcements-bar { background: #1a2540; border-bottom: 1px solid #c9a46b; }
+.announcements-bar .announcement { max-width: 1400px; margin-inline: auto; padding: 12px clamp(16px, 4vw, 64px); font-size: 13px; }
+.announcements-bar .announcement + .announcement { border-top: 1px solid #2c3a5c; }
+.announcements-bar .announcement-icon { margin-top: 2px; }
+.announcements-bar .announcement-message { font-size: 13px; }
 </style>

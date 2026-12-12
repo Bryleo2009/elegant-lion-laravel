@@ -3,7 +3,7 @@ import { useToastFeedback } from './toastFeedback.js'
 import ToastNotice from './ToastNotice.vue'
 import AnnouncementBar from './AnnouncementBar.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Lock, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power, Megaphone, Tag } from 'lucide-vue-next'
+import { ArrowRight, ArrowLeft, ArrowUpRight, Check, CheckCircle2, CalendarDays, CalendarOff, Clock3, UserRound, UsersRound, Scissors, ShieldCheck, Lock, History, ListChecks, Menu, X, LogOut, Plus, ChevronLeft, ChevronRight, Ban, ListFilter, Settings2, Phone, MessageCircle, Download, Trash2, Crown, AlertCircle, Pencil, Save, ClipboardCheck, Wifi, Upload, ImagePlus, Power, Megaphone, Tag } from 'lucide-vue-next'
 import ClientProfile from './ClientProfile.vue'
 import PortalSettings from './PortalSettings.vue'
 import BarberPortal from './BarberPortal.vue'
@@ -26,6 +26,21 @@ const error = ref('')
 useToastFeedback(error, message)
 const setup = ref({ barbers: [], services: [], today: '', days_ahead: 60 })
 const step = ref(1)
+// Portada tipo menú (como la app de referencia del cliente). Cada pantalla vive en el hash
+// de la URL para que el botón "atrás" del celular funcione sin rutas nuevas en Laravel.
+const isClientSite = !isAdmin && !isBarber && !isLogin
+const viewHashes = { book: '#reservar', barbers: '#barberos', services: '#servicios' }
+function viewFromUrl() { return Object.keys(viewHashes).find(k => viewHashes[k] === window.location.hash) || 'home' }
+const view = ref(viewFromUrl())
+function openView(next) {
+  const hash = viewHashes[next] || ''
+  if (window.location.hash !== hash) window.history.pushState(null, '', hash || window.location.pathname + window.location.search)
+  if (next === 'book') { barberId.value = null; booked.value = null }
+  view.value = next
+  window.scrollTo(0, 0)
+}
+function bookWith(id) { openView('book'); chooseBarber(id) }
+function syncViewWithUrl() { view.value = viewFromUrl() }
 const barberId = ref(null)
 const serviceId = ref(null)
 const date = ref('')
@@ -211,6 +226,11 @@ async function loadInitialAvailability() {
     if (requestId !== previewRequest) return
     availabilityPreview.value = {...availabilityPreview.value, ...result.dates}
     previewLoaded.value = true
+    // Si el día elegido no tiene turnos con ese barbero, salta al primer día que sí tenga.
+    if (barberId.value && date.value === setup.value.today && !(result.dates[date.value]?.[barberId.value] || []).length) {
+      const firstOpen = previewDates.value.find(day => (result.dates[day]?.[barberId.value] || []).length)
+      if (firstOpen) date.value = firstOpen
+    }
   } catch (e) { if (requestId === previewRequest) fail(e) }
 }
 watch([serviceId, () => setup.value.today], loadInitialAvailability)
@@ -704,6 +724,7 @@ async function refreshAnnouncements() {
 let adminClock = null
 onMounted(async () => {
   window.addEventListener('beforeinstallprompt', captureInstallPrompt)
+  window.addEventListener('popstate', syncViewWithUrl)
   window.addEventListener('appinstalled', clearInstallPrompt)
   if (isBarber || isLogin) return
   await initSetup()
@@ -726,13 +747,14 @@ onBeforeUnmount(() => {
   if (adminClock) window.clearInterval(adminClock)
   if (announcementsTimer) window.clearInterval(announcementsTimer)
   window.removeEventListener('beforeinstallprompt', captureInstallPrompt)
+  window.removeEventListener('popstate', syncViewWithUrl)
   window.removeEventListener('appinstalled', clearInstallPrompt)
 })
 </script>
 
 <template>
-  <div class="site">
-    <header class="site-header">
+  <div class="site" :class="{ 'club-site': isClientSite }">
+    <header v-if="!isClientSite" class="site-header">
       <div class="header-inner wrap">
         <a href="/" class="brand" aria-label="Elegant Lion, inicio">
           <img :src="logoUrl" alt="Logo Elegant Lion" class="brand-logo" />
@@ -742,203 +764,169 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <AnnouncementBar v-if="!isAdmin && !isBarber && !isLogin" :announcements="announcements" />
     <ToastNotice />
     <BarberPortal v-if="isBarber" :api="api"/>
-    <ClientProfile v-else-if="isProfile" :api="api" :contact-url="restrictionContactUrl"/>
-    <main v-else-if="!isAdmin && !isLogin" class="booking-portal">
-      <aside class="booking-story" aria-label="Resumen de tu reserva">
-  <div class="story-inner">
-    <div class="story-intro">
-      <p class="story-kicker">Reservas online</p>
-      <h1>Reserva tu cita</h1>
-      <p class="story-description">Elige servicio, barbero y horario. Recibes la confirmación al instante y pagas en el local.</p>
-    </div>
+    <main v-else-if="isProfile" class="club">
+      <div class="club-card club-card-wide club-card-inner">
+        <img :src="logoUrl" alt="Elegant Lion Barbershop" class="club-logo" width="144" height="144" />
+        <p class="club-slogan">"Tu estilo es nuestra firma. Vuelve y gana."</p>
+        <a href="/" class="club-back"><ArrowLeft :size="16"/> Volver al menú</a>
+        <ClientProfile :api="api" :contact-url="restrictionContactUrl"/>
+      </div>
+      <footer class="club-foot">
+        <a href="/login" class="club-staff" aria-label="Acceso del personal" title="Acceso del personal"><Lock :size="16"/></a>
+      </footer>
+    </main>
+    <main v-else-if="isClientSite" class="club">
+      <div class="club-card" :class="{ 'club-card-inner': view !== 'home' }">
+        <img :src="logoUrl" alt="Elegant Lion Barbershop" class="club-logo" width="144" height="144" />
+        <p class="club-slogan">"Tu estilo es nuestra firma. Vuelve y gana."</p>
 
-    <ul class="story-points">
-      <li><Check :size="16" /> Sin crear cuenta</li>
-      <li><Check :size="16" /> Horarios actualizados en tiempo real</li>
-      <li><Check :size="16" /> Confirmación inmediata</li>
-    </ul>
-
-    <section v-if="!booked" class="story-summary" aria-live="polite">
-      <h2>Tu reserva</h2>
-      <dl>
-        <div>
-          <dt>Servicio</dt>
-          <dd :class="{ pending: !selectedService }">
-            {{ selectedService?.name || 'Por elegir' }}
-            <small v-if="selectedService">{{ selectedService.duration_minutes }} min</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Barbero</dt>
-          <dd :class="{ pending: !selectedBarber }">{{ selectedBarber?.name || 'Por elegir' }}</dd>
-        </div>
-        <div>
-          <dt>Fecha y hora</dt>
-          <dd :class="{ pending: !time }">{{ time ? `${dateLabel(date)} · ${time}` : 'Por elegir' }}</dd>
-        </div>
-        <div class="total">
-          <dt>Total en el local</dt>
-          <dd>{{step===1 ? money(selectedService?.price_cents) : quoteReady ? money(bookingQuote.price_cents) : 'Por calcular'}}<small v-if="step===1">Precio base</small><small v-else-if="bookingQuote?.temporary">Tarifa temporal</small></dd>
-        </div>
-      </dl>
-    </section>
-  </div>
-</aside>
-
-      <section class="booking-workspace" aria-label="Reservar cita">
-        <div class="booking-card" v-if="!booked">
-          <div class="booking-status">
-            <span class="booking-status-online"><i></i> Reservas online</span>
-            <strong>Paso {{step}} de 3<span class="booking-status-step"> · {{stepLabel}}</span></strong>
+        <template v-if="view === 'home'">
+          <AnnouncementBar variant="hero" :announcements="announcements" />
+          <button type="button" class="club-cta" @click="openView('book')">
+            <CalendarDays :size="26" aria-hidden="true"/>
+            <span class="club-cta-copy"><strong>Reserva tu cita</strong><small>Elige barbero, fecha y hora</small></span>
+            <span class="club-cta-arrow"><ArrowRight :size="18" aria-hidden="true"/></span>
+          </button>
+          <div class="club-tiles">
+            <button type="button" class="club-tile" @click="openView('barbers')"><UserRound :size="24" aria-hidden="true"/><span>Nuestros<br>Barberos</span></button>
+            <a href="/perfil" class="club-tile"><History :size="24" aria-hidden="true"/><span>Mis<br>Cortes</span></a>
           </div>
-          <div class="booking-progress" aria-label="Progreso de reserva"><span :style="{width:(step/3*100)+'%'}"></span></div>
-          <ol class="booking-steps" aria-label="Pasos de la reserva">
-            <li :class="{active:step===1,done:step>1}"><span>1</span> Servicio</li>
-            <li :class="{active:step===2,done:step>2}"><span>2</span> Horario</li>
-            <li :class="{active:step===3}"><span>3</span> Confirmación</li>
-          </ol>
+          <button type="button" class="club-row" @click="openView('services')"><ListChecks :size="20" aria-hidden="true"/> Servicios y Precios</button>
+        </template>
 
-          <template v-if="step === 1">
-            <header class="booking-heading">
-              <p>COMENCEMOS</p>
-              <h2>¿Qué hacemos por ti?</h2>
-              <span>Pagas en el local · sin crear cuenta</span>
-            </header>
-            <fieldset class="booking-fieldset">
-              <legend>Servicio</legend>
-              <div v-if="selectedService" class="selected-service-bar">
-                <Check :size="18" aria-hidden="true" />
-                <span><strong>{{selectedService.name}}</strong> · {{selectedService.duration_minutes}} min · {{money(selectedService.price_cents)}}</span>
-                <button type="button" @click="changeService">Cambiar</button>
-              </div>
-              <div v-else class="service-choice-grid">
-                <button v-for="s in setup.services" :key="s.id" type="button" class="service-choice" :class="{selected:serviceId===s.id}" @click="serviceId=s.id" :aria-pressed="serviceId===s.id">
-                  <span class="choice-icon"><Scissors :size="18" /></span>
-                  <span class="choice-copy"><strong>{{s.name}}</strong><small>{{s.duration_minutes}} min</small></span>
-                  <strong class="choice-price">{{money(s.price_cents)}}</strong>
-                  <span class="choice-check"><Check :size="15" /></span>
-                </button>
-              </div>
-              <div v-if="!setup.services.length" class="booking-empty">No hay servicios disponibles por el momento.</div>
-            </fieldset>
-            <p v-if="!serviceId" class="booking-hint">Después eliges barbero y horario</p>
-            <fieldset v-else class="booking-fieldset">
-              <legend>Profesional</legend>
-              <div class="barber-choice-grid">
-                <button v-for="b in setup.barbers" :key="b.id" type="button" class="barber-choice" :class="{selected:barberId===b.id}" @click="chooseBarber(b.id)" :aria-pressed="barberId===b.id">
-                  <span class="barber-avatar"><img v-if="b.photo_url" :src="b.photo_url" alt="" @error="b.photo_url=null"/><template v-else>{{b.name.substring(0,1).toUpperCase()}}</template></span>
-                  <span><strong>{{b.name}}</strong><small>{{b.subtitle || 'Barbero profesional'}}</small><small v-if="noPreviewSlots(b)" class="barber-unavailable">Sin turnos en los próximos {{previewDays}} días</small></span>
-                  <span class="choice-check"><Check :size="15" /></span>
-                </button>
-              </div>
-              <div v-if="!setup.barbers.length" class="booking-empty">No hay profesionales disponibles por el momento.</div>
-            </fieldset>
-            <a v-if="!serviceId" href="/perfil" class="booking-profile-link">¿Ya reservaste? <strong>Ver mis cortes</strong> <ArrowRight :size="15" aria-hidden="true"/></a>
-            <button class="booking-primary" :disabled="!barberId||!serviceId" @click="step=2">{{primaryStepOneLabel}} <ArrowRight v-if="barberId && serviceId" :size="19"/></button>
-          </template>
+        <template v-else-if="view === 'barbers'">
+          <button type="button" class="club-back" @click="openView('home')"><ArrowLeft :size="16"/> Volver</button>
+          <h2 class="club-title">Nuestros Barberos</h2>
+          <p class="club-sub">Toca a un barbero para reservar con él.</p>
+          <div class="club-team">
+            <button v-for="b in setup.barbers" :key="b.id" type="button" class="club-team-card" @click="bookWith(b.id)">
+              <span class="club-photo club-photo-lg"><img v-if="b.photo_url" :src="b.photo_url" :alt="`Foto de ${b.name}`" @error="b.photo_url=null"/><template v-else>{{b.name.substring(0,1).toUpperCase()}}</template></span>
+              <strong>{{b.name}}</strong>
+              <small>{{b.subtitle || 'Barbero profesional'}}</small>
+            </button>
+          </div>
+          <p v-if="!setup.barbers.length" class="club-note">Pronto verás aquí a nuestro equipo.</p>
+        </template>
 
-          <template v-else-if="step === 2">
-            <button class="booking-back" @click="step=1"><ArrowLeft :size="16"/> Cambiar servicio</button>
-            <header class="booking-heading compact">
-              <p>ELIGE TU MOMENTO</p>
-              <h2>¿Cuándo vienes?</h2>
-              <span>Los horarios se actualizan en tiempo real.</span>
-            </header>
-            <fieldset class="booking-fieldset">
-              <legend>Fecha</legend>
-              <div class="date-choice-row" role="group" aria-label="Fechas disponibles">
-                <button v-for="d in nextDays" :key="d" type="button" class="date-choice" :class="{selected:date===d, 'without-slots':dayWithoutSlots(d)}" :aria-pressed="date===d" @click="date=d">
-                  <small>{{weekDay(d)}}</small><strong>{{d.slice(-2)}}</strong><span>{{new Date(`${d}T12:00:00Z`).toLocaleDateString('es-PE',{month:'short',timeZone:'UTC'}).replace('.','')}}</span>
-                </button>
-              </div>
-            </fieldset>
-            <fieldset class="booking-fieldset">
-              <legend>Hora disponible</legend>
-              <div v-if="loadingTimes" class="booking-empty loading"><span></span> Consultando la agenda…</div>
-              <template v-else-if="!times.length">
-                <div class="booking-empty"><CalendarOff :size="21"/><div><strong>Este profesional no tiene horarios para este día.</strong><small>Puedes elegir otra fecha o un profesional disponible.</small></div></div>
-                <div v-if="alternativeLoading" class="booking-alternatives-status" role="status">Buscando horarios con otros profesionales…</div>
-                <div v-else-if="alternativeBarbers.length" class="booking-alternatives">
-                  <strong>Otros profesionales disponibles el {{dateLabel(date)}}</strong>
-                  <div class="barber-alternative-grid">
-                    <button v-for="b in alternativeBarbers" :key="b.id" type="button" class="barber-alternative" @click="chooseBarber(b.id)">
-                      <span>{{b.name}} <small>{{b.slots.length}} {{b.slots.length===1 ? 'horario' : 'horarios'}}</small></span><ArrowRight :size="16"/>
-                    </button>
-                  </div>
-                </div>
-              </template>
-              <div v-else class="time-choice-grid"><button v-for="t in times" :key="t" type="button" :aria-pressed="time===t" class="time-choice" :class="{selected:time===t}" @click="time=t"><Clock3 :size="15"/> {{t}}</button></div>
-            </fieldset>
-            <div class="mobile-selection"><span>{{selectedService?.name}} · {{selectedBarber?.name}}</span><strong>{{quoteReady?money(bookingQuote.price_cents):'Por calcular'}}</strong></div>
-            <button class="booking-primary" :disabled="!time || !quoteReady" @click="step=3">Revisar y confirmar <ArrowRight :size="19"/></button>
-          </template>
+        <template v-else-if="view === 'services'">
+          <button type="button" class="club-back" @click="openView('home')"><ArrowLeft :size="16"/> Volver</button>
+          <h2 class="club-title">Servicios y Precios</h2>
+          <ul class="club-services">
+            <li v-for="s in setup.services" :key="s.id"><span><strong>{{s.name}}</strong><small>{{s.duration_minutes}} min</small></span><strong class="club-price">{{money(s.price_cents)}}</strong></li>
+          </ul>
+          <p class="club-note">Precios base. Pueden variar en fechas especiales.</p>
+          <button type="button" class="club-submit" @click="openView('book')">Reservar cita <ArrowRight :size="18"/></button>
+        </template>
 
-          <template v-else-if="step === 3">
-            <button class="booking-back" @click="step=2"><ArrowLeft :size="16"/> Cambiar horario</button>
-            <header class="booking-heading compact">
-              <p>ÚLTIMO PASO</p>
-              <h2>Confirma tu reserva</h2>
-              <span>Revisa los detalles y dinos cómo podemos identificarte.</span>
-            </header>
-            <div class="booking-review">
-              <div><span><Scissors :size="16"/> Servicio</span><strong>{{selectedService?.name}}</strong></div>
-              <div><span><UserRound :size="16"/> Profesional</span><strong>{{selectedBarber?.name}}</strong></div>
-              <div><span><CalendarDays :size="16"/> Fecha y hora</span><strong>{{dateLabel(date)}} · {{time}}</strong></div>
-              <div v-if="bookingQuote?.temporary" class="temporary-price-info"><span>Tarifa especial para la fecha elegida</span><strong>{{money(bookingQuote.base_price_cents)}} precio base</strong></div>
-               <div class="review-total"><span>Total a pagar en el local</span><strong>{{quoteReady?money(bookingQuote.price_cents):'Por calcular'}}</strong></div>
+        <template v-else>
+          <div v-if="booked" class="club-success" role="status">
+            <span class="club-success-mark"><Check :size="28"/></span>
+            <h2 class="club-title">¡Listo, {{booked.name.split(' ')[0]}}!</h2>
+            <p class="club-sub">Tu cita quedó registrada. Te esperamos en Elegant Lion.</p>
+            <dl class="club-summary">
+              <div><dt>Reserva</dt><dd>#{{booked.id}}</dd></div>
+              <div><dt>Servicio</dt><dd>{{booked.service}}</dd></div>
+              <div><dt>Barbero</dt><dd>{{booked.barber}}</dd></div>
+              <div><dt>Fecha y hora</dt><dd>{{dateLabel(booked.date)}} · {{booked.time}}</dd></div>
+              <div v-if="booked.price_cents!=null" class="club-summary-total"><dt>Total en el local</dt><dd>{{money(booked.price_cents)}}</dd></div>
+            </dl>
+            <button type="button" class="club-submit" @click="resetBooking(); openView('home')">Volver al menú</button>
+          </div>
+
+          <template v-else-if="!barberId">
+            <button type="button" class="club-back" @click="openView('home')"><ArrowLeft :size="16"/> Volver al menú</button>
+            <h2 class="club-title">Agendar Cita</h2>
+            <p class="club-sub">Elige a tu barbero de preferencia.</p>
+            <div class="club-list">
+              <button v-for="b in setup.barbers" :key="b.id" type="button" class="club-barber" @click="chooseBarber(b.id)">
+                <span class="club-photo"><img v-if="b.photo_url" :src="b.photo_url" alt="" @error="b.photo_url=null"/><template v-else>{{b.name.substring(0,1).toUpperCase()}}</template></span>
+                <span class="club-barber-copy"><strong>{{b.name}}</strong><small>{{b.subtitle || 'Barbero profesional'}}</small></span>
+                <ArrowRight :size="18" aria-hidden="true"/>
+              </button>
             </div>
-            <form class="booking-contact" @submit.prevent="confirmBooking" novalidate>
-              <div class="contact-grid">
-                <label :class="{invalid:visibleContactErrors.phone}">
-                  <span>Número de celular</span>
-                  <input :value="phone" @input="onPhoneInput" @blur="contactTouched.phone=true" :aria-invalid="!!visibleContactErrors.phone" aria-describedby="phone-help phone-error" required autocomplete="tel-national" type="tel" inputmode="numeric" maxlength="9" placeholder="987654321" />
-                  <small v-if="!visibleContactErrors.phone" id="phone-help" class="field-help">9 dígitos, sin código de país.</small>
-                  <small id="phone-error" class="field-error" aria-live="polite">{{visibleContactErrors.phone}}</small>
-                  <small v-if="clientLookupState==='checking'" class="field-help client-lookup-feedback" role="status">Buscando tu registro…</small>
-                  <small v-if="clientLookupState==='error'" class="field-error client-lookup-feedback" role="alert">{{clientLookupError}} <button type="button" class="lookup-retry" @click="lookupClientByPhone">Reintentar</button></small>
-                </label>
-                <div v-if="clientLookupState==='restricted'" class="booking-restricted-notice" role="status">
-                  <Ban :size="22"/>
-                  <div><strong>Reserva mediante coordinación</strong><p>Tus próximas citas deben coordinarse directamente con la barbería. Escríbenos para solicitar un horario.</p>
-                    <a v-if="restrictionContactUrl" :href="restrictionContactUrl" target="_blank" rel="noopener noreferrer" class="booking-primary restriction-contact"><MessageCircle :size="18"/> Contactar por WhatsApp</a>
-                    <p v-else>Comunícate directamente con la barbería.</p>
-                  </div>
-                </div>
-                <div v-else-if="clientLookupState==='found'" class="registered-client" role="status">
-                  <CheckCircle2 :size="18" />
-                  <span>Ya encontramos tu registro. Usaremos tus datos guardados para la reserva.</span>
-                </div>
-                <label v-else-if="clientLookupState==='new'" :class="{invalid:visibleContactErrors.name}">
-                  <span>Nombre completo</span>
-                  <input v-model="name" @blur="contactTouched.name=true" :aria-invalid="!!visibleContactErrors.name" aria-describedby="name-error" required autocomplete="name" maxlength="120" placeholder="Ej. Juan Pérez" />
-                  <small class="field-help">Te registraremos al confirmar tu primera reserva.</small>
-                  <small id="name-error" class="field-error" aria-live="polite">{{visibleContactErrors.name}}</small>
-                </label>
-              </div>
-              <button v-if="clientLookupState!=='restricted'" class="booking-primary" :disabled="!contactReadyToSubmit" type="submit">{{busy ? 'Confirmando tu reserva…' : 'Confirmar reserva'}} <ArrowRight :size="19"/></button>
-            </form>
-            <p class="booking-reassurance"><ShieldCheck :size="15"/> Tus datos se usan únicamente para gestionar esta cita.</p>
+            <p v-if="!setup.barbers.length" class="club-note">No hay barberos disponibles por el momento.</p>
           </template>
-        </div>
 
-        <div v-else class="booking-card booking-success" role="status">
-          <div class="success-mark"><Check :size="28" /></div>
-          <p class="success-kicker">RESERVA CONFIRMADA</p>
-          <h2>Listo, {{booked.name.split(' ')[0]}}.</h2>
-          <p>Tu cita quedó registrada. Te esperamos en Elegant Lion.</p>
-          <div class="booking-review success-review">
-            <div><span>Número de reserva</span><strong>#{{booked.id}}</strong></div>
-            <div><span>Servicio</span><strong>{{booked.service}}</strong></div>
-            <div><span>Profesional</span><strong>{{booked.barber}}</strong></div>
-            <div><span>Fecha y hora</span><strong>{{dateLabel(booked.date)}} · {{booked.time}}</strong></div>
-             <div v-if="booked.price_cents!=null" class="review-total"><span>Total en el local</span><strong>{{money(booked.price_cents)}}</strong></div>
-          </div>
-          <button class="booking-primary" @click="resetBooking">Hacer otra reserva <ArrowRight :size="19"/></button>
-        </div>
-      </section>
+          <form v-else class="club-form" @submit.prevent="confirmBooking" novalidate>
+            <button type="button" class="club-back" @click="barberId=null"><ArrowLeft :size="16"/> Volver a barberos</button>
+            <div class="club-barber-head">
+              <span class="club-photo"><img v-if="selectedBarber?.photo_url" :src="selectedBarber.photo_url" alt="" @error="selectedBarber.photo_url=null"/><template v-else>{{selectedBarber?.name.substring(0,1).toUpperCase()}}</template></span>
+              <div><h2 class="club-title">Cita con {{selectedBarber?.name}}</h2><p class="club-sub">Completa tus datos para confirmar tu espacio.</p></div>
+            </div>
+
+            <fieldset class="club-field">
+              <legend>Servicio</legend>
+              <div class="club-options">
+                <button v-for="s in setup.services" :key="s.id" type="button" class="club-option" :class="{selected: serviceId===s.id}" :aria-pressed="serviceId===s.id" @click="serviceId=s.id">
+                  <span><strong>{{s.name}}</strong><small>{{s.duration_minutes}} min</small></span>
+                  <strong class="club-price">{{money(s.price_cents)}}</strong>
+                </button>
+              </div>
+            </fieldset>
+            <fieldset class="club-field" :disabled="!serviceId">
+              <legend>Fecha</legend>
+              <div class="club-dates" role="group" aria-label="Fechas disponibles">
+                <button v-for="d in nextDays" :key="d" type="button" class="club-date" :class="{selected: date===d, 'without-slots': serviceId && dayWithoutSlots(d)}" :aria-pressed="date===d" @click="date=d">
+                  <small>{{weekDay(d)}}</small><strong>{{d.slice(-2)}}</strong><small>{{new Date(`${d}T12:00:00Z`).toLocaleDateString('es-PE',{month:'short',timeZone:'UTC'}).replace('.','')}}</small>
+                </button>
+              </div>
+            </fieldset>
+            <fieldset class="club-field" :disabled="!serviceId">
+              <legend>Hora</legend>
+              <p v-if="!serviceId" class="club-help">Elige un servicio para ver los horarios.</p>
+              <p v-else-if="loadingTimes" class="club-help" role="status">Buscando horarios…</p>
+              <div v-else-if="times.length" class="club-times">
+                <button v-for="t in times" :key="t" type="button" class="club-time" :class="{selected: time===t}" :aria-pressed="time===t" @click="time=t">{{t}}</button>
+              </div>
+            </fieldset>
+            <div v-if="serviceId && date && !loadingTimes && !times.length" class="club-alert">
+              <CalendarOff :size="18" aria-hidden="true"/>
+              <div>
+                <strong>{{selectedBarber?.name}} no tiene horarios este día.</strong>
+                <small>Prueba otra fecha<template v-if="alternativeBarbers.length"> o elige a otro barbero disponible:</template>.</small>
+                <div v-if="alternativeBarbers.length" class="club-chips">
+                  <button v-for="b in alternativeBarbers" :key="b.id" type="button" @click="chooseBarber(b.id)">{{b.name}} · {{b.slots.length}} {{b.slots.length===1 ? 'horario' : 'horarios'}}</button>
+                </div>
+              </div>
+            </div>
+
+            <label class="club-field" :class="{invalid:visibleContactErrors.phone}">
+              <span>Tu celular</span>
+              <input :value="phone" @input="onPhoneInput" @blur="contactTouched.phone=true" :aria-invalid="!!visibleContactErrors.phone" aria-describedby="phone-help phone-error" required autocomplete="tel-national" type="tel" inputmode="numeric" maxlength="9" placeholder="987654321" />
+              <small v-if="!visibleContactErrors.phone" id="phone-help" class="club-help">9 dígitos, sin código de país.</small>
+              <small id="phone-error" class="club-error" aria-live="polite">{{visibleContactErrors.phone}}</small>
+              <small v-if="clientLookupState==='checking'" class="club-help" role="status">Buscando tu registro…</small>
+              <small v-if="clientLookupState==='error'" class="club-error" role="alert">{{clientLookupError}} <button type="button" class="club-link" @click="lookupClientByPhone">Reintentar</button></small>
+            </label>
+            <div v-if="clientLookupState==='restricted'" class="club-alert" role="status">
+              <Ban :size="18" aria-hidden="true"/>
+              <div><strong>Reserva mediante coordinación</strong><small>Tus próximas citas deben coordinarse directamente con la barbería.</small>
+                <a v-if="restrictionContactUrl" :href="restrictionContactUrl" target="_blank" rel="noopener noreferrer" class="club-submit club-whatsapp"><MessageCircle :size="18"/> Contactar por WhatsApp</a>
+              </div>
+            </div>
+            <div v-else-if="clientLookupState==='found'" class="club-ok" role="status"><CheckCircle2 :size="18"/> Ya te tenemos registrado. Usaremos tus datos guardados.</div>
+            <label v-else-if="clientLookupState==='new'" class="club-field" :class="{invalid:visibleContactErrors.name}">
+              <span>Tu nombre</span>
+              <input v-model="name" @blur="contactTouched.name=true" :aria-invalid="!!visibleContactErrors.name" aria-describedby="name-error" required autocomplete="name" maxlength="120" placeholder="Ej. Juan Pérez" />
+              <small class="club-help">Te registraremos al confirmar tu primera reserva.</small>
+              <small id="name-error" class="club-error" aria-live="polite">{{visibleContactErrors.name}}</small>
+            </label>
+
+            <div v-if="time && quoteReady" class="club-total">
+              <span>Total a pagar en el local<small v-if="bookingQuote?.temporary">Tarifa especial para esta fecha (base {{money(bookingQuote.base_price_cents)}})</small></span>
+              <strong>{{money(bookingQuote.price_cents)}}</strong>
+            </div>
+            <button v-if="clientLookupState!=='restricted'" type="submit" class="club-submit" :disabled="!time || !contactReadyToSubmit">{{busy ? 'Confirmando…' : 'Confirmar cita'}}</button>
+            <p class="club-reassurance"><ShieldCheck :size="14"/> Tus datos se usan únicamente para gestionar esta cita.</p>
+          </form>
+        </template>
+      </div>
+      <footer class="club-foot">
+        <a href="/login" class="club-staff" aria-label="Acceso del personal" title="Acceso del personal"><Lock :size="16"/></a>
+        <button v-if="canInstallApp || isIosDevice" type="button" class="club-install" @click="installApp"><Download :size="15"/> Instalar app</button>
+      </footer>
     </main>
 
     <main v-else class="wrap admin-page">
@@ -1129,7 +1117,7 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </main>
-    <footer class="footer wrap">
+    <footer v-if="!isClientSite" class="footer wrap">
       <span class="footer-copy">© {{new Date().getFullYear()}} Elegant Lion Barbershop</span>
       <div class="footer-branding">
         <span class="footer-motto">ESTILO · PRECISIÓN · ELEGANCIA</span>

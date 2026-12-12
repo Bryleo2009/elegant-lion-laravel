@@ -103,8 +103,7 @@ onMounted(async () => {
   <main class="profile-portal">
     <div class="profile-container">
       <div class="profile-heading">
-        <div><p class="profile-overline">ELEGANT LION · CLIENTES</p><h1>Mi perfil</h1><p>Consulta tus reservas y el historial de tus visitas.</p></div>
-        <a href="/" class="profile-secondary"><ArrowLeft :size="16"/> Volver a reservas</a>
+        <div><h1>Mis Cortes</h1><p>Consulta tus citas e historial ingresando tu número de celular.</p></div>
       </div>
       <div v-if="loading" class="profile-card profile-access" role="status">Cargando tu perfil…</div>
       <section v-else-if="!profile" class="profile-card profile-access">
