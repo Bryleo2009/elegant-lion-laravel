@@ -769,18 +769,15 @@ onBeforeUnmount(() => {
     <main v-else-if="isProfile" class="club">
       <div class="club-card club-card-wide club-card-inner">
         <img :src="logoUrl" alt="Elegant Lion Barbershop" class="club-logo" width="144" height="144" />
-        <p class="club-slogan">"Tu estilo es nuestra firma. Vuelve y gana."</p>
+        <p class="club-slogan">"Tu estilo es nuestra firma."</p>
         <a href="/" class="club-back"><ArrowLeft :size="16"/> Volver al menú</a>
         <ClientProfile :api="api" :contact-url="restrictionContactUrl"/>
       </div>
-      <footer class="club-foot">
-        <a href="/login" class="club-staff" aria-label="Acceso del personal" title="Acceso del personal"><Lock :size="16"/></a>
-      </footer>
     </main>
-    <main v-else-if="isClientSite" class="club">
+    <main v-else-if="isClientSite" class="club" :class="{ 'club-centered': view === 'home' }">
       <div class="club-card" :class="{ 'club-card-inner': view !== 'home' }">
         <img :src="logoUrl" alt="Elegant Lion Barbershop" class="club-logo" width="144" height="144" />
-        <p class="club-slogan">"Tu estilo es nuestra firma. Vuelve y gana."</p>
+        <p class="club-slogan">"Tu estilo es nuestra firma."</p>
 
         <template v-if="view === 'home'">
           <AnnouncementBar variant="hero" :announcements="announcements" />
@@ -794,6 +791,7 @@ onBeforeUnmount(() => {
             <a href="/perfil" class="club-tile"><History :size="24" aria-hidden="true"/><span>Mis<br>Cortes</span></a>
           </div>
           <button type="button" class="club-row" @click="openView('services')"><ListChecks :size="20" aria-hidden="true"/> Servicios y Precios</button>
+          <a href="/login" class="club-staff-link"><Lock :size="13" aria-hidden="true"/> Acceso del personal</a>
         </template>
 
         <template v-else-if="view === 'barbers'">
@@ -923,9 +921,8 @@ onBeforeUnmount(() => {
           </form>
         </template>
       </div>
-      <footer class="club-foot">
-        <a href="/login" class="club-staff" aria-label="Acceso del personal" title="Acceso del personal"><Lock :size="16"/></a>
-        <button v-if="canInstallApp || isIosDevice" type="button" class="club-install" @click="installApp"><Download :size="15"/> Instalar app</button>
+      <footer v-if="canInstallApp || isIosDevice" class="club-foot">
+        <button type="button" class="club-install" @click="installApp"><Download :size="15"/> Instalar app</button>
       </footer>
     </main>
 

@@ -20,6 +20,10 @@ const validName = computed(() => normalizedName.value.length >= 3 && normalizedN
 const validPhone = computed(() => /^9\d{8}$/.test(phone.value))
 const statusLabel = s => ({ confirmed:'Confirmada', completed:'Atendida', cancelled:'Cancelada', no_show:'No asistió' }[s] || s)
 const formatDate = d => new Date(d+'T12:00:00Z').toLocaleDateString('es-PE', {day:'numeric', month:'long', year:'numeric', timeZone:'UTC'})
+function dateParts(d) {
+  const dt = new Date(d+'T12:00:00Z'), o = { timeZone:'UTC' }
+  return { day: dt.getUTCDate(), weekday: dt.toLocaleDateString('es-PE', {...o, weekday:'short'}).replace('.', ''), month: dt.toLocaleDateString('es-PE', {...o, month:'short'}).replace('.', '') + (dt.getUTCFullYear() !== new Date().getFullYear() ? ' ' + String(dt.getUTCFullYear()).slice(2) : '') }
+}
 const helpUrl = computed(() => props.contactUrl ? props.contactUrl.split('?')[0]+'?text='+encodeURIComponent('Hola, necesito ayuda para acceder a mi perfil de Elegant Lion.') : '')
 
 function beginEditName() {
@@ -163,25 +167,25 @@ onMounted(async () => {
         <section class="profile-card profile-list">
           <h2><CalendarDays :size="22"/> Próximas citas</h2>
           <p v-if="!profile.upcoming.length" class="profile-empty">No tienes citas próximas.</p>
-          <article v-for="a in profile.upcoming" :key="a.id" class="profile-appointment">
-            <div class="profile-appointment-main">
-              <div class="profile-appointment-date"><CalendarDays :size="19"/><strong>{{formatDate(a.date)}}</strong></div>
-              <div class="profile-appointment-time"><Clock3 :size="15"/><time :datetime="a.date+'T'+a.time">{{a.time}}</time></div>
-              <div class="profile-appointment-description"><strong>{{a.service}}</strong><p>{{a.barber}}<span v-if="a.price_cents!=null"> · S/ {{(Number(a.price_cents)/100).toFixed(2)}}</span></p></div>
+          <article v-for="a in profile.upcoming" :key="a.id" class="club-appt" :class="a.status">
+            <div class="club-appt-date" :aria-label="formatDate(a.date)"><small>{{dateParts(a.date).weekday}}</small><strong>{{dateParts(a.date).day}}</strong><small>{{dateParts(a.date).month}}</small></div>
+            <div class="club-appt-body">
+              <div class="club-appt-top"><strong class="club-appt-service">{{a.service}}</strong><span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span></div>
+              <p class="club-appt-meta"><span><Clock3 :size="13" aria-hidden="true"/><time :datetime="a.date+'T'+a.time">{{a.time}}</time></span><span><UserRound :size="13" aria-hidden="true"/>{{a.barber}}</span></p>
+              <p v-if="a.price_cents!=null" class="club-appt-price">S/ {{(Number(a.price_cents)/100).toFixed(2)}}</p>
             </div>
-            <span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span>
           </article>
         </section>
         <section class="profile-card profile-list">
           <h2><Clock3 :size="22"/> Historial de reservas</h2>
           <p v-if="!profile.history.length" class="profile-empty">Todavía no hay citas en tu historial.</p>
-          <article v-for="a in profile.history" :key="a.id" class="profile-appointment">
-            <div class="profile-appointment-main">
-              <div class="profile-appointment-date"><CalendarDays :size="19"/><strong>{{formatDate(a.date)}}</strong></div>
-              <div class="profile-appointment-time"><Clock3 :size="15"/><time :datetime="a.date+'T'+a.time">{{a.time}}</time></div>
-              <div class="profile-appointment-description"><strong>{{a.service}}</strong><p>{{a.barber}}<span v-if="a.price_cents!=null"> · S/ {{(Number(a.price_cents)/100).toFixed(2)}}</span></p></div>
+          <article v-for="a in profile.history" :key="a.id" class="club-appt" :class="a.status">
+            <div class="club-appt-date" :aria-label="formatDate(a.date)"><small>{{dateParts(a.date).weekday}}</small><strong>{{dateParts(a.date).day}}</strong><small>{{dateParts(a.date).month}}</small></div>
+            <div class="club-appt-body">
+              <div class="club-appt-top"><strong class="club-appt-service">{{a.service}}</strong><span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span></div>
+              <p class="club-appt-meta"><span><Clock3 :size="13" aria-hidden="true"/><time :datetime="a.date+'T'+a.time">{{a.time}}</time></span><span><UserRound :size="13" aria-hidden="true"/>{{a.barber}}</span></p>
+              <p v-if="a.price_cents!=null" class="club-appt-price">S/ {{(Number(a.price_cents)/100).toFixed(2)}}</p>
             </div>
-            <span class="profile-pill" :class="a.status">{{statusLabel(a.status)}}</span>
           </article>
           <div v-if="profile.total>0" class="profile-history-footer">
             <p class="profile-history-count">Mostrando {{profile.from}}–{{profile.to}} de {{profile.total}} reservas</p>
